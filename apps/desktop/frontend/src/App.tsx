@@ -347,10 +347,7 @@ export function App() {
             )}
 
             {route === "shared" && (
-              <SharedWithMe
-                onJoinSession={() => setRoute("join")}
-                onQuickJoinCode={(code) => void quickConnect(code)}
-              />
+              <SharedWithMe onJoinSession={() => setRoute("join")} />
             )}
 
             {route === "files" && (

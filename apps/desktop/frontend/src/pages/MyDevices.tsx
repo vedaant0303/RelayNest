@@ -53,7 +53,12 @@ export function MyDevices({ devices, onConnect, onAddDevice, onRemoveDevice }: M
       </div>
 
       <div className="card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 10 }}>
-        {devices.map((dev) => (
+        {devices.length === 0 ? (
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)", textAlign: "center", padding: 16 }}>
+            No saved devices yet. Add a computer above to keep it in your local device list.
+          </div>
+        ) : (
+          devices.map((dev) => (
           <div key={dev.id} className="device-row">
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Laptop size={18} color="var(--accent)" />
@@ -76,7 +81,8 @@ export function MyDevices({ devices, onConnect, onAddDevice, onRemoveDevice }: M
               </button>
             </div>
           </div>
-        ))}
+        ))
+        )}
       </div>
     </div>
   );

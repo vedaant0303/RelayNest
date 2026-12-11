@@ -1,7 +1,7 @@
 use crate::network::connect_signaling_session;
 use crate::state::{
-    generate_otp_code, AppSettings, AppState, DeviceEntry, HelperSessionMirror, LocalIdentity,
-    SessionSnapshot,
+    generate_otp_code, save_devices, AppSettings, AppState, DeviceEntry, HelperSessionMirror,
+    LocalIdentity, SessionSnapshot,
 };
 use chrono::Utc;
 use relaynest_session::normalize_invite_code;
@@ -50,15 +50,16 @@ pub fn add_device(
         id: Uuid::new_v4().to_string(),
         name: clean_name,
         os: if os.trim().is_empty() {
-            "Windows 11".to_string()
+            std::env::consts::OS.to_string()
         } else {
             os.trim().to_string()
         },
         remote_id: remote_id.trim().to_string(),
-        online: true,
-        latency_ms: Some(15),
-        last_seen: "Now".to_string(),
+        online: false,
+        latency_ms: None,
+        last_seen: "Saved".to_string(),
     });
+    save_devices(&inner.devices);
     Ok(inner.devices.clone())
 }
 
@@ -69,6 +70,7 @@ pub fn remove_device(
 ) -> Result<Vec<DeviceEntry>, String> {
     let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
     inner.devices.retain(|d| d.id != device_id);
+    save_devices(&inner.devices);
     Ok(inner.devices.clone())
 }
 

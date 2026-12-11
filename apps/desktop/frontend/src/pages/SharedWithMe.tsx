@@ -2,10 +2,9 @@ import { KeyRound, ShieldCheck, Users } from "lucide-react";
 
 interface SharedWithMeProps {
   onJoinSession: () => void;
-  onQuickJoinCode: (code: string) => void;
 }
 
-export function SharedWithMe({ onJoinSession, onQuickJoinCode }: SharedWithMeProps) {
+export function SharedWithMe({ onJoinSession }: SharedWithMeProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="card" style={{ padding: 22 }}>
@@ -20,9 +19,6 @@ export function SharedWithMe({ onJoinSession, onQuickJoinCode }: SharedWithMePro
         <div style={{ display: "flex", gap: 10 }}>
           <button className="btn btn-primary" onClick={onJoinSession}>
             <KeyRound size={14} /> Enter Invite Code
-          </button>
-          <button className="btn" onClick={() => onQuickJoinCode("RN-4821-K7MP")}>
-            Try Sample Room (RN-4821-K7MP)
           </button>
         </div>
       </div>

@@ -227,7 +227,23 @@ export function Home({
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {filteredDevices.map((dev) => {
+            {filteredDevices.length === 0 ? (
+              <div
+                style={{
+                  padding: "22px 16px",
+                  borderRadius: 12,
+                  border: "1px dashed var(--border-subtle)",
+                  textAlign: "center",
+                  color: "var(--text-secondary)",
+                  fontSize: 13,
+                }}
+              >
+                {devices.length === 0
+                  ? "No saved devices yet. Click + Add Device to save a trusted computer, or share an invite code to connect."
+                  : "No saved devices match your search."}
+              </div>
+            ) : (
+              filteredDevices.map((dev) => {
               const isSelected = selectedDeviceId === dev.id;
               return (
                 <div
@@ -339,7 +355,8 @@ export function Home({
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </section>
       </div>

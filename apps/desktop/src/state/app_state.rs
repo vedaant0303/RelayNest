@@ -140,6 +140,32 @@ pub fn generate_relay_id() -> String {
     format!("{n1} {n2} {n3}")
 }
 
+pub fn devices_storage_path() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("RelayNest").join("devices.json")
+}
+
+pub fn load_saved_devices() -> Vec<DeviceEntry> {
+    let path = devices_storage_path();
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_devices(devices: &[DeviceEntry]) {
+    let path = devices_storage_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(devices) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 impl Default for AppInner {
     fn default() -> Self {
         let mut metrics = ConnectionMetrics::default();
@@ -161,35 +187,7 @@ impl Default for AppInner {
             timeline: SessionTimeline::new(),
             metrics,
             settings: AppSettings::default(),
-            devices: vec![
-                DeviceEntry {
-                    id: "dev-home-pc".to_string(),
-                    name: "Home-PC".to_string(),
-                    os: "Windows 11".to_string(),
-                    remote_id: "458 721 903".to_string(),
-                    online: true,
-                    latency_ms: Some(12),
-                    last_seen: "Now".to_string(),
-                },
-                DeviceEntry {
-                    id: "dev-work-mac".to_string(),
-                    name: "Work-Mac".to_string(),
-                    os: "macOS".to_string(),
-                    remote_id: "712 409 884".to_string(),
-                    online: true,
-                    latency_ms: Some(18),
-                    last_seen: "Now".to_string(),
-                },
-                DeviceEntry {
-                    id: "dev-lab-linux".to_string(),
-                    name: "Lab-Linux".to_string(),
-                    os: "Ubuntu 24.04".to_string(),
-                    remote_id: "390 118 542".to_string(),
-                    online: false,
-                    latency_ms: None,
-                    last_seen: "2h ago".to_string(),
-                },
-            ],
+            devices: load_saved_devices(),
             identity: LocalIdentity {
                 relay_id: generate_relay_id(),
                 one_time_password: generate_otp_code(),
