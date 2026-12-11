@@ -23,6 +23,7 @@ struct HealthResponse {
 
 pub fn router(manager: Arc<RoomManager>) -> Router {
     Router::new()
+        .route("/", get(health_handler))
         .route("/health", get(health_handler))
         .route("/ws", get(ws_handler))
         .layer(CorsLayer::permissive())

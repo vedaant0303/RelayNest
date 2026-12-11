@@ -44,7 +44,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         let default_url = option_env!("RELAYNEST_SIGNALING_URL")
-            .unwrap_or("ws://127.0.0.1:8787/ws")
+            .unwrap_or("wss://relaynest-signaling-server.onrender.com/ws")
             .to_string();
         Self {
             theme: "dark".to_string(),

@@ -29,7 +29,7 @@ const mockState = {
   settings: {
     theme: "dark",
     display_name: "dev.user",
-    signaling_url: "ws://127.0.0.1:8787/ws",
+    signaling_url: "wss://relaynest-signaling-server.onrender.com/ws",
     default_invite_ttl_seconds: 600,
     default_save_dir: "Downloads/RelayNest",
   } as AppSettings,
