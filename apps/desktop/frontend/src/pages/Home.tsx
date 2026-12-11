@@ -98,11 +98,11 @@ export function Home({
               flexWrap: "wrap",
             }}
           >
-            <div style={{ maxWidth: 420 }}>
-              <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.25, letterSpacing: "-0.02em" }}>
+            <div style={{ maxWidth: 440 }}>
+              <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.25, letterSpacing: "-0.025em" }}>
                 Your Remote Workspace,
                 <br />
-                <span style={{ color: "#c084fc" }}>Anywhere.</span>
+                <span className="brand-nest-gradient">Anywhere.</span>
               </h2>
               <p
                 style={{
@@ -117,71 +117,70 @@ export function Home({
               </p>
             </div>
 
-            {/* Bespoke vector illustration of encrypted peer-to-peer display bridge */}
-            <svg
-              width="250"
-              height="108"
-              viewBox="0 0 250 108"
-              fill="none"
-              aria-hidden="true"
-              style={{ flexShrink: 0 }}
+            {/* Official RelayNest Brand Emblem Showcase */}
+            <div
+              style={{
+                position: "relative",
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "10px 16px 10px 10px",
+                borderRadius: 14,
+                background: "rgba(7, 10, 30, 0.72)",
+                border: "1px solid rgba(56, 189, 248, 0.22)",
+                boxShadow: "0 10px 28px rgba(4, 8, 34, 0.55), inset 0 1px 0 rgba(255,255,255,0.06)",
+                flexShrink: 0,
+              }}
             >
-              <defs>
-                <linearGradient id="screenGradA" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#312e81" />
-                  <stop offset="100%" stopColor="#1e1b4b" />
-                </linearGradient>
-                <linearGradient id="screenGradB" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#4c1d95" />
-                  <stop offset="100%" stopColor="#1e1b4b" />
-                </linearGradient>
-                <linearGradient id="shieldGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#a78bfa" />
-                  <stop offset="100%" stopColor="#6d28d9" />
-                </linearGradient>
-              </defs>
-
-              {/* Dashed encrypted arc */}
-              <path
-                d="M 78 44 Q 125 10 172 44"
-                stroke="rgba(167,139,250,0.45)"
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                fill="none"
+              <img
+                src="/logo-mark.png"
+                alt="RelayNest"
+                style={{
+                  width: 82,
+                  height: 82,
+                  borderRadius: 12,
+                  display: "block",
+                }}
               />
-
-              {/* Left Monitor */}
-              <rect x="10" y="22" width="76" height="52" rx="7" fill="#0f111a" stroke="rgba(167,139,250,0.45)" strokeWidth="1.2" />
-              <rect x="15" y="27" width="66" height="42" rx="4" fill="url(#screenGradA)" />
-              <rect x="20" y="33" width="26" height="14" rx="2.5" fill="rgba(255,255,255,0.12)" />
-              <rect x="20" y="51" width="56" height="4" rx="2" fill="rgba(255,255,255,0.14)" />
-              <rect x="20" y="58" width="38" height="4" rx="2" fill="rgba(255,255,255,0.09)" />
-              <path d="M 41 74 L 55 74 L 58 84 L 38 84 Z" fill="#1e2233" />
-              <rect x="33" y="84" width="30" height="3" rx="1.5" fill="rgba(255,255,255,0.16)" />
-
-              {/* Center Shield Relay Node */}
-              <circle cx="125" cy="27" r="18" fill="rgba(124,58,237,0.18)" stroke="rgba(167,139,250,0.35)" />
-              <path
-                d="M125 16L134 20V26.5C134 32 130.1 36.8 125 38.2C119.9 36.8 116 32 116 26.5V20L125 16Z"
-                fill="url(#shieldGrad)"
-              />
-              <path
-                d="M121.8 26.8L124.1 29.1L128.6 24.4"
-                stroke="#ffffff"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* Right Laptop */}
-              <rect x="164" y="24" width="74" height="48" rx="6" fill="#0f111a" stroke="rgba(139,92,246,0.5)" strokeWidth="1.2" />
-              <rect x="169" y="29" width="64" height="38" rx="3.5" fill="url(#screenGradB)" />
-              <circle cx="182" cy="42" r="6" fill="rgba(167,139,250,0.35)" />
-              <rect x="193" y="38" width="32" height="4" rx="2" fill="rgba(255,255,255,0.16)" />
-              <rect x="193" y="45" width="22" height="3.5" rx="1.75" fill="rgba(255,255,255,0.1)" />
-              <rect x="175" y="54" width="52" height="7" rx="2" fill="rgba(255,255,255,0.08)" />
-              <path d="M 156 75 H 246 L 242 82 H 160 Z" fill="#1c1f2e" stroke="rgba(255,255,255,0.1)" strokeWidth="0.8" />
-            </svg>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                  <span style={{ color: "#f8fafc" }}>Relay</span>
+                  <span className="brand-nest-gradient">Nest</span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 9.5,
+                    letterSpacing: "0.16em",
+                    color: "#94a3b8",
+                    marginTop: 2,
+                    fontWeight: 600,
+                  }}
+                >
+                  E2EE • CONSENT-FIRST
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11,
+                    color: "#38bdf8",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: "#22c55e",
+                      boxShadow: "0 0 6px #22c55e",
+                    }}
+                  />
+                  TLS Relay Active
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="hero-capabilities">

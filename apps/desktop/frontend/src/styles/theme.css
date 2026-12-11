@@ -98,6 +98,13 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+.brand-nest-gradient {
+  background: linear-gradient(95deg, #38bdf8 0%, #6366f1 55%, #a855f7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .desktop-frame {
   display: grid;
   grid-template-columns: 224px 1fr;

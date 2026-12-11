@@ -7,7 +7,6 @@ import {
   Monitor,
   Moon,
   Settings,
-  Shield,
   Sun,
   User,
   Users,
@@ -138,14 +137,33 @@ export function App() {
       <aside className="left-rail">
         <div>
           <div className="rail-brand">
-            <div className="rail-logo">
-              <Shield size={18} />
-            </div>
+            <img
+              src="/logo-mark.png"
+              alt="RelayNest logo"
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                border: "1px solid rgba(56, 189, 248, 0.28)",
+                boxShadow: "0 4px 14px rgba(56, 189, 248, 0.16)",
+                flexShrink: 0,
+              }}
+            />
             <div>
-              <div style={{ fontWeight: 700, fontSize: 16, letterSpacing: "-0.02em" }}>
-                RelayNest
+              <div style={{ fontWeight: 700, fontSize: 16.5, letterSpacing: "-0.025em" }}>
+                <span>Relay</span>
+                <span className="brand-nest-gradient">Nest</span>
               </div>
-              <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Remote Workspace</div>
+              <div
+                style={{
+                  fontSize: 9.5,
+                  letterSpacing: "0.14em",
+                  color: "var(--text-muted)",
+                  fontWeight: 600,
+                }}
+              >
+                REMOTE WORKSPACE
+              </div>
             </div>
           </div>
 
