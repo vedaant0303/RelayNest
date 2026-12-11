@@ -1,0 +1,551 @@
+import {
+  Check,
+  Copy,
+  FileUp,
+  FolderOpen,
+  Laptop,
+  Monitor,
+  MoreVertical,
+  PenTool,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+  Users,
+  Video,
+  Zap,
+} from "lucide-react";
+import { useState } from "react";
+import type { DeviceEntry, LocalIdentity } from "../types/relaynest";
+
+interface HomeProps {
+  identity: LocalIdentity;
+  devices: DeviceEntry[];
+  onRotateOtp: () => void;
+  onQuickConnect: (remoteId: string) => void;
+  onCreateSession: () => void;
+  onStartExtra: (extra: "screen" | "files" | "terminal" | "whiteboard" | "record") => void;
+  onAddDevice: (name: string, os: string, remoteId: string) => void;
+  onRemoveDevice: (deviceId: string) => void;
+}
+
+export function Home({
+  identity,
+  devices,
+  onRotateOtp,
+  onQuickConnect,
+  onCreateSession,
+  onStartExtra,
+  onAddDevice,
+  onRemoveDevice,
+}: HomeProps) {
+  const [search, setSearch] = useState("");
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(devices[0]?.id ?? "");
+  const [remoteIdInput, setRemoteIdInput] = useState("");
+  const [copiedId, setCopiedId] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newOs, setNewOs] = useState("Windows 11");
+  const [newRemoteId, setNewRemoteId] = useState("");
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+
+  const filteredDevices = devices.filter(
+    (d) =>
+      d.name.toLowerCase().includes(search.toLowerCase()) ||
+      d.os.toLowerCase().includes(search.toLowerCase()) ||
+      d.remote_id.includes(search)
+  );
+
+  const handleCopyId = async () => {
+    await navigator.clipboard?.writeText(identity.relay_id);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 1600);
+  };
+
+  const handleCreateDevice = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    onAddDevice(newName, newOs, newRemoteId || "624 819 305");
+    setNewName("");
+    setNewRemoteId("");
+    setShowAddModal(false);
+  };
+
+  return (
+    <div className="dashboard-grid">
+      <div>
+        {/* Hero Banner */}
+        <section className="hero-banner">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 20,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ maxWidth: 420 }}>
+              <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.25, letterSpacing: "-0.02em" }}>
+                Your Remote Workspace,
+                <br />
+                <span style={{ color: "#c084fc" }}>Anywhere.</span>
+              </h2>
+              <p
+                style={{
+                  margin: "10px 0 0",
+                  fontSize: 13.5,
+                  color: "var(--text-secondary)",
+                  lineHeight: 1.5,
+                }}
+              >
+                Secure, fast, consent-first remote support—with visible permissions before anyone
+                views or controls.
+              </p>
+            </div>
+
+            {/* Dual-monitor purple relay illustration */}
+            <div
+              aria-hidden="true"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                padding: "10px 14px",
+                borderRadius: 14,
+                background: "rgba(11, 10, 20, 0.45)",
+                border: "1px solid rgba(168, 85, 247, 0.25)",
+              }}
+            >
+              <div
+                style={{
+                  width: 78,
+                  height: 54,
+                  borderRadius: 8,
+                  border: "2px solid #8b5cf6",
+                  background: "linear-gradient(135deg, #2e1065, #1e1b4b)",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Monitor size={24} color="#c084fc" />
+              </div>
+
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: "50%",
+                  background: "var(--accent-gradient)",
+                  display: "grid",
+                  placeItems: "center",
+                  boxShadow: "0 0 18px rgba(168, 85, 247, 0.65)",
+                }}
+              >
+                <Shield size={16} color="#fff" />
+              </div>
+
+              <div
+                style={{
+                  width: 78,
+                  height: 54,
+                  borderRadius: 8,
+                  border: "2px solid #6366f1",
+                  background: "linear-gradient(135deg, #1e1b4b, #312e81)",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Laptop size={24} color="#a5b4fc" />
+              </div>
+            </div>
+          </div>
+
+          <div className="hero-capabilities">
+            <button className="cap-chip" onClick={onCreateSession}>
+              <Monitor size={14} color="#a855f7" /> Remote Control
+            </button>
+            <button className="cap-chip" onClick={() => onStartExtra("files")}>
+              <FileUp size={14} color="#818cf8" /> File Transfer
+            </button>
+            <button className="cap-chip" onClick={onCreateSession}>
+              <Zap size={14} color="#c084fc" /> Low Latency
+            </button>
+            <button className="cap-chip" onClick={() => onStartExtra("whiteboard")}>
+              <Users size={14} color="#a855f7" /> Collaborate
+            </button>
+            <button className="cap-chip" onClick={() => onStartExtra("record")}>
+              <Video size={14} color="#f43f5e" /> Session Record
+            </button>
+          </div>
+        </section>
+
+        {/* My Devices Card */}
+        <section className="card" style={{ padding: 18 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              marginBottom: 14,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <Monitor size={17} color="var(--accent)" />
+              <strong style={{ fontSize: 15 }}>My Devices</strong>
+              <span style={{ color: "var(--text-muted)", fontSize: 13 }}>
+                ({filteredDevices.length})
+              </span>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ position: "relative", width: 200 }}>
+                <Search
+                  size={14}
+                  color="var(--text-muted)"
+                  style={{ position: "absolute", left: 10, top: 11 }}
+                />
+                <input
+                  className="input"
+                  style={{ paddingLeft: 32, paddingTop: 7, paddingBottom: 7, fontSize: 12.5 }}
+                  placeholder="Search devices..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <button className="btn btn-primary" onClick={() => setShowAddModal(true)}>
+                <Plus size={14} /> Add Device
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {filteredDevices.map((dev) => {
+              const isSelected = selectedDeviceId === dev.id;
+              return (
+                <div
+                  key={dev.id}
+                  className={`device-row ${isSelected ? "selected" : ""}`}
+                  onClick={() => setSelectedDeviceId(dev.id)}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <div
+                      style={{
+                        width: 58,
+                        height: 40,
+                        borderRadius: 8,
+                        background: dev.online
+                          ? "linear-gradient(135deg, #2563eb, #6d28d9)"
+                          : "var(--bg-surface)",
+                        border: "1px solid var(--border-subtle)",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <Laptop size={18} color={dev.online ? "#fff" : "var(--text-muted)"} />
+                    </div>
+
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{dev.name}</div>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                          fontSize: 12,
+                          color: "var(--text-secondary)",
+                          marginTop: 3,
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: "50%",
+                            background: dev.online ? "var(--success)" : "var(--text-muted)",
+                          }}
+                        />
+                        <span>
+                          {dev.online
+                            ? `Online • ${dev.os}`
+                            : `Offline • Last seen ${dev.last_seen}`}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
+                    {dev.online && dev.latency_ms !== null && (
+                      <span className="pill mono" style={{ fontSize: 11.5 }}>
+                        <span style={{ color: "var(--success)" }}>▂▄▆</span> {dev.latency_ms} ms
+                      </span>
+                    )}
+
+                    <button
+                      className="btn"
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onQuickConnect(dev.remote_id);
+                      }}
+                    >
+                      Connect
+                    </button>
+
+                    <button
+                      className="btn"
+                      style={{ padding: 6 }}
+                      aria-label="Device actions"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpenId((cur) => (cur === dev.id ? null : dev.id));
+                      }}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+
+                    {menuOpenId === dev.id && (
+                      <div
+                        className="card"
+                        style={{
+                          position: "absolute",
+                          right: 0,
+                          top: 38,
+                          padding: 6,
+                          zIndex: 20,
+                          minWidth: 150,
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          className="btn btn-danger"
+                          style={{ width: "100%", padding: "6px 10px", fontSize: 12 }}
+                          onClick={() => {
+                            onRemoveDevice(dev.id);
+                            setMenuOpenId(null);
+                          }}
+                        >
+                          Remove Device
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Right Rail */}
+      <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {/* Your ID & One-time password */}
+        <section className="card card-glow" style={{ padding: 18 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 8,
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 7,
+                fontSize: 13,
+                color: "var(--text-secondary)",
+                fontWeight: 600,
+              }}
+            >
+              <Sparkles size={14} color="var(--accent)" /> Your ID
+            </span>
+
+            <button
+              className="btn"
+              style={{ padding: "5px 8px" }}
+              onClick={handleCopyId}
+              title="Copy your Relay ID"
+            >
+              {copiedId ? <Check size={13} color="var(--success)" /> : <Copy size={13} />}
+            </button>
+          </div>
+
+          <div
+            className="mono"
+            style={{ fontSize: 25, fontWeight: 700, letterSpacing: "0.04em", marginBottom: 14 }}
+          >
+            {identity.relay_id}
+          </div>
+
+          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 7 }}>
+            One-time password
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "var(--bg-canvas)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <span className="mono" style={{ fontSize: 16, fontWeight: 700, letterSpacing: "0.14em" }}>
+              {identity.one_time_password}
+            </span>
+            <button
+              className="btn"
+              style={{ padding: 6 }}
+              onClick={onRotateOtp}
+              title="Generate new one-time password"
+            >
+              <RefreshCw size={13} />
+            </button>
+          </div>
+
+          <button
+            className="btn btn-primary"
+            style={{ width: "100%", marginTop: 12 }}
+            onClick={onCreateSession}
+          >
+            Create Invite Room
+          </button>
+        </section>
+
+        {/* Quick Connect */}
+        <section className="card" style={{ padding: 18 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              fontWeight: 700,
+              fontSize: 14,
+              marginBottom: 12,
+            }}
+          >
+            <Zap size={15} color="var(--accent)" /> Quick Connect
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onQuickConnect(remoteIdInput);
+            }}
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            <input
+              className="input mono"
+              placeholder="Enter remote ID or RN-XXXX"
+              value={remoteIdInput}
+              onChange={(e) => setRemoteIdInput(e.target.value)}
+            />
+            <button className="btn btn-primary" type="submit" style={{ width: "100%" }}>
+              <Send size={14} /> Connect
+            </button>
+          </form>
+        </section>
+
+        {/* Extras */}
+        <section className="card" style={{ padding: 18 }}>
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Extras</div>
+          <div className="extras-grid">
+            <button className="extra-tile" onClick={() => onStartExtra("screen")}>
+              <Users size={15} color="var(--accent)" /> Share Screen
+            </button>
+            <button className="extra-tile" onClick={() => onStartExtra("files")}>
+              <FolderOpen size={15} color="#818cf8" /> Transfer Files
+            </button>
+            <button className="extra-tile" onClick={() => onStartExtra("terminal")}>
+              <Terminal size={15} color="#c084fc" /> Remote Terminal
+            </button>
+            <button className="extra-tile" onClick={() => onStartExtra("whiteboard")}>
+              <PenTool size={15} color="#a855f7" /> Whiteboard
+            </button>
+          </div>
+
+          <div
+            style={{
+              marginTop: 12,
+              fontSize: 11.5,
+              color: "var(--text-muted)",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
+            <ShieldAlert size={13} color="var(--success)" />
+            Consent-first: no unattended control without approval.
+          </div>
+        </section>
+      </aside>
+
+      {showAddModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <form className="card modal-panel" onSubmit={handleCreateDevice}>
+            <h3 style={{ margin: "0 0 14px" }}>Add Authorized Device</h3>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
+                  Device Name
+                </label>
+                <input
+                  className="input"
+                  placeholder="Studio-Desktop"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
+                  Operating System
+                </label>
+                <select
+                  className="input"
+                  value={newOs}
+                  onChange={(e) => setNewOs(e.target.value)}
+                >
+                  <option value="Windows 11">Windows 11</option>
+                  <option value="macOS">macOS</option>
+                  <option value="Ubuntu 24.04">Ubuntu 24.04</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
+                  Relay ID (optional)
+                </label>
+                <input
+                  className="input mono"
+                  placeholder="624 819 305"
+                  value={newRemoteId}
+                  onChange={(e) => setNewRemoteId(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
+              <button className="btn" type="button" onClick={() => setShowAddModal(false)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" type="submit">
+                Save Device
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

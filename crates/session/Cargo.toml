@@ -1,0 +1,13 @@
+[package]
+name = "relaynest-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+relaynest-shared = { workspace = true }
+relaynest-security = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+rand = { workspace = true }

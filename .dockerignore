@@ -1,0 +1,6 @@
+target/
+apps/desktop/frontend/node_modules/
+.git/
+*.log
+*.exe
+*.pdb

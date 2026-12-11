@@ -1,0 +1,9 @@
+[package]
+name = "relaynest-remote-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+relaynest-shared = { workspace = true }
+serde = { workspace = true }

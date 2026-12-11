@@ -1,0 +1,100 @@
+[package]
+name = "relaynest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+autobins = false
+autoexamples = false
+autotests = false
+
+[dev-dependencies]
+relaynest-shared = { workspace = true }
+relaynest-session = { workspace = true }
+relaynest-transport = { workspace = true }
+relaynest-screen-capture = { workspace = true }
+relaynest-remote-input = { workspace = true }
+relaynest-file-transfer = { workspace = true }
+relaynest-security = { workspace = true }
+relaynest-collaboration = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+
+[[test]]
+name = "session_tests"
+path = "tests/session_tests.rs"
+
+[[test]]
+name = "permission_tests"
+path = "tests/permission_tests.rs"
+
+[[test]]
+name = "transfer_tests"
+path = "tests/transfer_tests.rs"
+
+[[test]]
+name = "connection_tests"
+path = "tests/connection_tests.rs"
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/shared",
+    "crates/session",
+    "crates/transport",
+    "crates/screen_capture",
+    "crates/remote_input",
+    "crates/file_transfer",
+    "crates/security",
+    "crates/collaboration",
+    "services/signaling-server",
+    "apps/desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+# Serialization & data
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2.0"
+base64 = "0.22"
+
+# Async & networking
+tokio = { version = "1.42", features = ["full"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.6", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Security & cryptography
+chacha20poly1305 = "0.10"
+x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+hkdf = "0.12"
+sha2 = "0.10"
+hmac = "0.12"
+rand = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }
+
+# Screen capture & image encoding
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+# Tauri desktop shell
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+
+# Internal crates
+relaynest-shared = { path = "crates/shared" }
+relaynest-session = { path = "crates/session" }
+relaynest-transport = { path = "crates/transport" }
+relaynest-screen-capture = { path = "crates/screen_capture" }
+relaynest-remote-input = { path = "crates/remote_input" }
+relaynest-file-transfer = { path = "crates/file_transfer" }
+relaynest-security = { path = "crates/security" }
+relaynest-collaboration = { path = "crates/collaboration" }

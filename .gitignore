@@ -1,0 +1,17 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+apps/desktop/frontend/dist/
+apps/desktop/frontend/.vite/
+npm-debug.log*
+
+# Tauri / OS artifacts
+apps/desktop/gen/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

@@ -1,0 +1,12 @@
+[package]
+name = "relaynest-screen-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+relaynest-shared = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true }
