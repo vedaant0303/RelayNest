@@ -178,7 +178,7 @@ export function App() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {snapshot && route !== "active" && (
+          {snapshot && snapshot.state === "active" && route !== "active" && (
             <button className="btn btn-primary" onClick={() => setRoute("active")}>
               Return to Active Session
             </button>
@@ -198,24 +198,29 @@ export function App() {
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 7,
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: 600,
                 }}
               >
                 <span
                   style={{
-                    width: 8,
-                    height: 8,
+                    width: 7,
+                    height: 7,
                     borderRadius: "50%",
                     background: "var(--success)",
-                    boxShadow: "0 0 8px var(--success)",
+                    boxShadow: "0 0 6px var(--success)",
                   }}
                 />
                 Service Running
               </span>
-              <span style={{ color: "var(--text-muted)", fontSize: 12 }}>▂▄▆</span>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none" aria-hidden="true">
+                <rect x="0" y="8" width="3" height="4" rx="1" fill="#22c55e" />
+                <rect x="4.5" y="5" width="3" height="7" rx="1" fill="#22c55e" />
+                <rect x="9" y="2" width="3" height="10" rx="1" fill="#22c55e" />
+                <rect x="13.5" y="0" width="2.5" height="12" rx="1" fill="rgba(148,163,184,0.3)" />
+              </svg>
             </div>
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
               Ready for connections
             </div>
           </div>

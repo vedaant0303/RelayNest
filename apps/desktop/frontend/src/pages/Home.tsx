@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  Shield,
   ShieldAlert,
   Sparkles,
   Terminal,
@@ -118,61 +117,71 @@ export function Home({
               </p>
             </div>
 
-            {/* Dual-monitor purple relay illustration */}
-            <div
+            {/* Bespoke vector illustration of encrypted peer-to-peer display bridge */}
+            <svg
+              width="250"
+              height="108"
+              viewBox="0 0 250 108"
+              fill="none"
               aria-hidden="true"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 14,
-                padding: "10px 14px",
-                borderRadius: 14,
-                background: "rgba(11, 10, 20, 0.45)",
-                border: "1px solid rgba(168, 85, 247, 0.25)",
-              }}
+              style={{ flexShrink: 0 }}
             >
-              <div
-                style={{
-                  width: 78,
-                  height: 54,
-                  borderRadius: 8,
-                  border: "2px solid #8b5cf6",
-                  background: "linear-gradient(135deg, #2e1065, #1e1b4b)",
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <Monitor size={24} color="#c084fc" />
-              </div>
+              <defs>
+                <linearGradient id="screenGradA" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#312e81" />
+                  <stop offset="100%" stopColor="#1e1b4b" />
+                </linearGradient>
+                <linearGradient id="screenGradB" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#4c1d95" />
+                  <stop offset="100%" stopColor="#1e1b4b" />
+                </linearGradient>
+                <linearGradient id="shieldGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#a78bfa" />
+                  <stop offset="100%" stopColor="#6d28d9" />
+                </linearGradient>
+              </defs>
 
-              <div
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: "50%",
-                  background: "var(--accent-gradient)",
-                  display: "grid",
-                  placeItems: "center",
-                  boxShadow: "0 0 18px rgba(168, 85, 247, 0.65)",
-                }}
-              >
-                <Shield size={16} color="#fff" />
-              </div>
+              {/* Dashed encrypted arc */}
+              <path
+                d="M 78 44 Q 125 10 172 44"
+                stroke="rgba(167,139,250,0.45)"
+                strokeWidth="1.5"
+                strokeDasharray="4 4"
+                fill="none"
+              />
 
-              <div
-                style={{
-                  width: 78,
-                  height: 54,
-                  borderRadius: 8,
-                  border: "2px solid #6366f1",
-                  background: "linear-gradient(135deg, #1e1b4b, #312e81)",
-                  display: "grid",
-                  placeItems: "center",
-                }}
-              >
-                <Laptop size={24} color="#a5b4fc" />
-              </div>
-            </div>
+              {/* Left Monitor */}
+              <rect x="10" y="22" width="76" height="52" rx="7" fill="#0f111a" stroke="rgba(167,139,250,0.45)" strokeWidth="1.2" />
+              <rect x="15" y="27" width="66" height="42" rx="4" fill="url(#screenGradA)" />
+              <rect x="20" y="33" width="26" height="14" rx="2.5" fill="rgba(255,255,255,0.12)" />
+              <rect x="20" y="51" width="56" height="4" rx="2" fill="rgba(255,255,255,0.14)" />
+              <rect x="20" y="58" width="38" height="4" rx="2" fill="rgba(255,255,255,0.09)" />
+              <path d="M 41 74 L 55 74 L 58 84 L 38 84 Z" fill="#1e2233" />
+              <rect x="33" y="84" width="30" height="3" rx="1.5" fill="rgba(255,255,255,0.16)" />
+
+              {/* Center Shield Relay Node */}
+              <circle cx="125" cy="27" r="18" fill="rgba(124,58,237,0.18)" stroke="rgba(167,139,250,0.35)" />
+              <path
+                d="M125 16L134 20V26.5C134 32 130.1 36.8 125 38.2C119.9 36.8 116 32 116 26.5V20L125 16Z"
+                fill="url(#shieldGrad)"
+              />
+              <path
+                d="M121.8 26.8L124.1 29.1L128.6 24.4"
+                stroke="#ffffff"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Right Laptop */}
+              <rect x="164" y="24" width="74" height="48" rx="6" fill="#0f111a" stroke="rgba(139,92,246,0.5)" strokeWidth="1.2" />
+              <rect x="169" y="29" width="64" height="38" rx="3.5" fill="url(#screenGradB)" />
+              <circle cx="182" cy="42" r="6" fill="rgba(167,139,250,0.35)" />
+              <rect x="193" y="38" width="32" height="4" rx="2" fill="rgba(255,255,255,0.16)" />
+              <rect x="193" y="45" width="22" height="3.5" rx="1.75" fill="rgba(255,255,255,0.1)" />
+              <rect x="175" y="54" width="52" height="7" rx="2" fill="rgba(255,255,255,0.08)" />
+              <path d="M 156 75 H 246 L 242 82 H 160 Z" fill="#1c1f2e" stroke="rgba(255,255,255,0.1)" strokeWidth="0.8" />
+            </svg>
           </div>
 
           <div className="hero-capabilities">
@@ -310,7 +319,12 @@ export function Home({
                   <div style={{ display: "flex", alignItems: "center", gap: 10, position: "relative" }}>
                     {dev.online && dev.latency_ms !== null && (
                       <span className="pill mono" style={{ fontSize: 11.5 }}>
-                        <span style={{ color: "var(--success)" }}>▂▄▆</span> {dev.latency_ms} ms
+                        <svg width="14" height="10" viewBox="0 0 14 10" fill="none" aria-hidden="true">
+                          <rect x="0" y="6" width="2.5" height="4" rx="0.8" fill="#22c55e" />
+                          <rect x="3.8" y="3.5" width="2.5" height="6.5" rx="0.8" fill="#22c55e" />
+                          <rect x="7.6" y="1" width="2.5" height="9" rx="0.8" fill="#22c55e" />
+                        </svg>
+                        {dev.latency_ms} ms
                       </span>
                     )}
 
@@ -373,48 +387,48 @@ export function Home({
       </div>
 
       {/* Right Rail */}
-      <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <aside style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {/* Your ID & One-time password */}
-        <section className="card card-glow" style={{ padding: 18 }}>
+        <section className="card card-glow" style={{ padding: 16 }}>
           <div
             style={{
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              marginBottom: 8,
+              marginBottom: 6,
             }}
           >
             <span
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 7,
-                fontSize: 13,
+                gap: 6,
+                fontSize: 12,
                 color: "var(--text-secondary)",
                 fontWeight: 600,
               }}
             >
-              <Sparkles size={14} color="var(--accent)" /> Your ID
+              <Sparkles size={13} color="var(--accent-bright)" /> Your ID
             </span>
 
             <button
               className="btn"
-              style={{ padding: "5px 8px" }}
+              style={{ padding: "4px 7px" }}
               onClick={handleCopyId}
               title="Copy your Relay ID"
             >
-              {copiedId ? <Check size={13} color="var(--success)" /> : <Copy size={13} />}
+              {copiedId ? <Check size={12} color="var(--success)" /> : <Copy size={12} />}
             </button>
           </div>
 
           <div
             className="mono"
-            style={{ fontSize: 25, fontWeight: 700, letterSpacing: "0.04em", marginBottom: 14 }}
+            style={{ fontSize: 22, fontWeight: 700, letterSpacing: "0.04em", marginBottom: 12 }}
           >
             {identity.relay_id}
           </div>
 
-          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 7 }}>
+          <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginBottom: 6 }}>
             One-time password
           </div>
 
@@ -423,28 +437,28 @@ export function Home({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
-              padding: "10px 12px",
-              borderRadius: 10,
-              background: "var(--bg-canvas)",
+              padding: "8px 11px",
+              borderRadius: 8,
+              background: "rgba(8, 9, 13, 0.7)",
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <span className="mono" style={{ fontSize: 16, fontWeight: 700, letterSpacing: "0.14em" }}>
+            <span className="mono" style={{ fontSize: 15, fontWeight: 700, letterSpacing: "0.14em" }}>
               {identity.one_time_password}
             </span>
             <button
               className="btn"
-              style={{ padding: 6 }}
+              style={{ padding: 5 }}
               onClick={onRotateOtp}
               title="Generate new one-time password"
             >
-              <RefreshCw size={13} />
+              <RefreshCw size={12} />
             </button>
           </div>
 
           <button
-            className="btn btn-primary"
-            style={{ width: "100%", marginTop: 12 }}
+            className="btn"
+            style={{ width: "100%", marginTop: 10 }}
             onClick={onCreateSession}
           >
             Create Invite Room
@@ -452,18 +466,18 @@ export function Home({
         </section>
 
         {/* Quick Connect */}
-        <section className="card" style={{ padding: 18 }}>
+        <section className="card" style={{ padding: 16 }}>
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 8,
-              fontWeight: 700,
-              fontSize: 14,
-              marginBottom: 12,
+              gap: 7,
+              fontWeight: 600,
+              fontSize: 13.5,
+              marginBottom: 10,
             }}
           >
-            <Zap size={15} color="var(--accent)" /> Quick Connect
+            <Zap size={14} color="var(--accent-bright)" /> Quick Connect
           </div>
 
           <form
@@ -471,7 +485,7 @@ export function Home({
               e.preventDefault();
               onQuickConnect(remoteIdInput, remoteOtpInput);
             }}
-            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            style={{ display: "flex", flexDirection: "column", gap: 8 }}
           >
             <input
               className="input mono"
@@ -485,42 +499,42 @@ export function Home({
               value={remoteOtpInput}
               onChange={(e) => setRemoteOtpInput(e.target.value.toUpperCase())}
             />
-            <button className="btn btn-primary" type="submit" style={{ width: "100%" }}>
-              <Send size={14} /> Connect
+            <button className="btn btn-primary" type="submit" style={{ width: "100%", marginTop: 2 }}>
+              <Send size={13} /> Connect
             </button>
           </form>
         </section>
 
         {/* Extras */}
-        <section className="card" style={{ padding: 18 }}>
-          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 12 }}>Extras</div>
+        <section className="card" style={{ padding: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 10 }}>Extras</div>
           <div className="extras-grid">
             <button className="extra-tile" onClick={() => onStartExtra("screen")}>
-              <Users size={15} color="var(--accent)" /> Share Screen
+              <Users size={14} color="var(--accent-bright)" /> Share Screen
             </button>
             <button className="extra-tile" onClick={() => onStartExtra("files")}>
-              <FolderOpen size={15} color="#818cf8" /> Transfer Files
+              <FolderOpen size={14} color="#818cf8" /> Transfer Files
             </button>
             <button className="extra-tile" onClick={() => onStartExtra("terminal")}>
-              <Terminal size={15} color="#c084fc" /> Remote Terminal
+              <Terminal size={14} color="#c084fc" /> Remote Shell
             </button>
             <button className="extra-tile" onClick={() => onStartExtra("whiteboard")}>
-              <PenTool size={15} color="#a855f7" /> Whiteboard
+              <PenTool size={14} color="#a78bfa" /> Whiteboard
             </button>
           </div>
 
           <div
             style={{
-              marginTop: 12,
-              fontSize: 11.5,
+              marginTop: 10,
+              fontSize: 11,
               color: "var(--text-muted)",
               display: "flex",
               alignItems: "center",
               gap: 6,
             }}
           >
-            <ShieldAlert size={13} color="var(--success)" />
-            Consent-first: no unattended control without approval.
+            <ShieldAlert size={12} color="var(--success)" />
+            Consent-first: explicit approval required.
           </div>
         </section>
       </aside>

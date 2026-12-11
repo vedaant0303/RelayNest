@@ -41,12 +41,12 @@ export function ActiveSession({
   const [viewMode, setViewMode] = useState<"fit" | "original">("fit");
   const [selectedMonitor, setSelectedMonitor] = useState(monitors[0]?.id ?? "monitor-1");
   const [frameUrl, setFrameUrl] = useState<string>("");
-  const [stageMode, setStageMode] = useState<"pointer" | "whiteboard" | "terminal">(
+  const [stageMode, setStageMode] = useState<"view" | "pointer" | "whiteboard" | "terminal">(
     initialMode === "whiteboard"
       ? "whiteboard"
       : initialMode === "terminal"
         ? "terminal"
-        : "pointer"
+        : "view"
   );
   const [recording, setRecording] = useState(initialMode === "record");
   const [strokes, setStrokes] = useState<WhiteboardStroke[]>([]);
@@ -98,10 +98,24 @@ export function ActiveSession({
   };
 
   const handleStageClick = async (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!snapshot.permissions.screen_view || stageMode !== "pointer") return;
+    if (!snapshot.permissions.screen_view) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const xNorm = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const yNorm = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+
+    if (
+      stageMode === "view" &&
+      !isHost &&
+      snapshot.permissions.remote_control &&
+      !snapshot.permissions.control_paused
+    ) {
+      void relaynestApi.dispatchRemoteInput({ kind: "mouse_move", x_norm: xNorm, y_norm: yNorm });
+      void relaynestApi.dispatchRemoteInput({ kind: "mouse_button", button: "left", pressed: true });
+      void relaynestApi.dispatchRemoteInput({ kind: "mouse_button", button: "left", pressed: false });
+      return;
+    }
+
+    if (stageMode !== "pointer") return;
     const ann = await relaynestApi.addAnnotation(displayName, xNorm, yNorm);
     onSnapshotChange({
       ...snapshot,
@@ -487,6 +501,13 @@ export function ActiveSession({
               </option>
             ))}
           </select>
+
+          <button
+            className={`btn ${stageMode === "view" ? "btn-primary" : ""}`}
+            onClick={() => setStageMode("view")}
+          >
+            <Monitor size={14} /> View / Control
+          </button>
 
           <button
             className={`btn ${stageMode === "pointer" ? "btn-primary" : ""}`}
