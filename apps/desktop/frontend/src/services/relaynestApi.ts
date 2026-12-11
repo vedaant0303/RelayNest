@@ -362,6 +362,64 @@ function handleBrowserEnvelope(env: {
   }
 }
 
+function normalizeTargetCode(raw: string): string {
+  const trimmed = raw.trim().toUpperCase();
+  if (trimmed.startsWith("RN-")) {
+    if (trimmed.length < 6) {
+      throw new Error("Invite code must start with 'RN-'");
+    }
+    return trimmed;
+  }
+  const alnum = trimmed.replace(/[^A-Z0-9]/g, "");
+  if (alnum.length < 6) {
+    throw new Error("Enter a valid 9-digit Relay ID or RN-XXXX invite code");
+  }
+  return `ID-${alnum}`;
+}
+
+function normalizeOtp(raw?: string): string {
+  return (raw ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+}
+
+function ensureHostListenerSnapshot() {
+  if (browserState.snapshot) return;
+  const now = new Date();
+  const idDigits = browserState.identity.relay_id.replace(/[^A-Z0-9]/g, "");
+  const cleanHost = browserState.settings.display_name || "Host";
+  browserState.snapshot = {
+    session_id: crypto.randomUUID(),
+    invite_code: `ID-${idDigits}`,
+    expires_at: new Date(now.getTime() + 86_400_000).toISOString(),
+    state: "created",
+    local_role: "host",
+    participants: [
+      {
+        id: browserState.localParticipantId,
+        display_name: cleanHost,
+        role: "host",
+        joined_at: now.toISOString(),
+        connected: true,
+      },
+    ],
+    permissions: {
+      screen_view: false,
+      remote_control: false,
+      file_transfer: true,
+      annotations: true,
+      control_paused: false,
+      last_updated: now.toISOString(),
+    },
+    pending_join: null,
+    pending_control_request: null,
+    connection_quality: "disconnected",
+    fps: 0,
+    chat: [],
+    annotations: [],
+    timeline: [],
+    transfers: [],
+  };
+}
+
 async function openBrowserSignaling(initialWire: WireMessage): Promise<void> {
   if (browserState.ws) {
     try {
@@ -401,8 +459,26 @@ async function openBrowserSignaling(initialWire: WireMessage): Promise<void> {
         if (!snap) return;
 
         if (wire.type === "join_room") {
+          const inviteCode = String(wire.data.invite_code ?? snap.invite_code);
           const helperId = String(wire.data.helper_id ?? "");
           const helperName = String(wire.data.helper_name ?? "Helper");
+          const otp = wire.data.otp ? String(wire.data.otp) : "";
+
+          if (inviteCode.startsWith("ID-")) {
+            const expected = normalizeOtp(browserState.identity.one_time_password);
+            const provided = normalizeOtp(otp);
+            if (provided !== expected) {
+              sendRelayEnvelope("join_decision", {
+                accepted: false,
+                host_id: browserState.localParticipantId,
+                host_name: browserState.settings.display_name,
+                reason: "Invalid one-time password",
+                ephemeral_public_key: null,
+              });
+              return;
+            }
+          }
+
           snap.state = "waiting_for_approval";
           snap.pending_join = {
             request_id: crypto.randomUUID(),
@@ -416,6 +492,17 @@ async function openBrowserSignaling(initialWire: WireMessage): Promise<void> {
             actor: helperName,
             description: "Remote helper requested to join the room",
             timestamp: new Date().toISOString(),
+          });
+        } else if (wire.type === "peer_statuses") {
+          const onlineIds = (wire.data.online_ids as string[]) ?? [];
+          browserState.devices = browserState.devices.map((dev) => {
+            const isOn = onlineIds.includes(dev.remote_id);
+            return {
+              ...dev,
+              online: isOn,
+              latency_ms: isOn ? 18 : null,
+              last_seen: isOn ? "Now" : dev.last_seen,
+            };
           });
         } else if (wire.type === "relay_payload") {
           const env = JSON.parse(String(wire.data.payload_json ?? "{}"));
@@ -495,6 +582,42 @@ async function startBrowserScreenCapture(): Promise<void> {
 }
 
 export const relaynestApi = {
+  async registerHostListener(): Promise<LocalIdentity> {
+    if (isTauri()) return callTauri("register_host_listener");
+    ensureHostListenerSnapshot();
+    const snap = browserState.snapshot!;
+    if (!browserState.ws || browserState.ws.readyState !== WebSocket.OPEN) {
+      try {
+        await openBrowserSignaling({
+          type: "create_room",
+          data: {
+            session_id: snap.session_id,
+            invite_code: snap.invite_code,
+            host_id: browserState.localParticipantId,
+            host_name: browserState.settings.display_name,
+            ttl_seconds: 86400,
+          },
+        });
+      } catch {
+        // Ignore if offline.
+      }
+    }
+    return { ...browserState.identity };
+  },
+
+  async refreshDeviceStatuses(): Promise<DeviceEntry[]> {
+    if (isTauri()) return callTauri("refresh_device_statuses");
+    if (browserState.ws && browserState.ws.readyState === WebSocket.OPEN) {
+      browserState.ws.send(
+        JSON.stringify({
+          type: "check_peers",
+          data: { relay_ids: browserState.devices.map((d) => d.remote_id) },
+        })
+      );
+    }
+    return [...browserState.devices];
+  },
+
   async getLocalIdentity(): Promise<LocalIdentity> {
     if (isTauri()) return callTauri("get_local_identity");
     return { ...browserState.identity };
@@ -655,13 +778,20 @@ export const relaynestApi = {
     return structuredClone(browserState.snapshot);
   },
 
-  async submitJoinRequest(inviteCode: string, helperName: string): Promise<SessionSnapshot> {
-    if (isTauri()) return callTauri("submit_join_request", { inviteCode, helperName });
-    const now = new Date();
-    const normalized = inviteCode.trim().toUpperCase();
-    if (!normalized.startsWith("RN-") || normalized.length < 6) {
-      throw new Error("Invite code must start with 'RN-'");
+  async submitJoinRequest(
+    inviteCode: string,
+    helperName: string,
+    otp?: string
+  ): Promise<SessionSnapshot> {
+    if (isTauri()) {
+      return callTauri("submit_join_request", {
+        inviteCode,
+        helperName,
+        otp: otp ?? null,
+      });
     }
+    const now = new Date();
+    const normalized = normalizeTargetCode(inviteCode);
     const cleanHelper = helperName.trim() || "Helper";
     browserState.latestRemoteFrame = null;
     browserState.snapshot = {
@@ -698,7 +828,7 @@ export const relaynestApi = {
           id: crypto.randomUUID(),
           kind: "join_requested",
           actor: cleanHelper,
-          description: `Requested to join room ${normalized} (awaiting host consent)`,
+          description: `Requested to join ${normalized} (awaiting host consent)`,
           timestamp: now.toISOString(),
         },
       ],
@@ -711,6 +841,7 @@ export const relaynestApi = {
         invite_code: normalized,
         helper_id: browserState.localParticipantId,
         helper_name: cleanHelper,
+        otp: otp?.trim() ? otp.trim() : null,
       },
     });
 

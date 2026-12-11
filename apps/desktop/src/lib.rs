@@ -9,6 +9,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
+            commands::session::register_host_listener,
+            commands::session::refresh_device_statuses,
             commands::session::get_local_identity,
             commands::session::rotate_otp,
             commands::session::list_devices,

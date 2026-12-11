@@ -156,20 +156,95 @@ fn handle_incoming_wire(state: &Arc<Mutex<AppInner>>, wire: SignalingWireMessage
             invite_code,
             helper_id,
             helper_name,
+            otp,
         } => {
             if let Ok(mut inner) = state.lock() {
+                if invite_code.starts_with("ID-") {
+                    let expected_otp: String = inner
+                        .identity
+                        .one_time_password
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric())
+                        .collect::<String>()
+                        .to_uppercase();
+                    let provided_otp: String = otp
+                        .unwrap_or_default()
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric())
+                        .collect::<String>()
+                        .to_uppercase();
+
+                    if provided_otp != expected_otp {
+                        let sid = inner.current_session_id().unwrap_or_else(uuid::Uuid::new_v4);
+                        let host_id = inner.local_participant_id.clone();
+                        let host_name = inner.settings.display_name.clone();
+                        let env = Envelope::new(
+                            sid,
+                            host_id.clone(),
+                            ProtocolMessage::JoinDecision {
+                                accepted: false,
+                                host_id,
+                                host_name,
+                                reason: Some("Invalid one-time password".to_string()),
+                                ephemeral_public_key: None,
+                            },
+                        );
+                        if let (Some(tx), Ok(payload_json)) =
+                            (&inner.ws_tx, serde_json::to_string(&env))
+                        {
+                            let _ = tx.send(SignalingWireMessage::RelayPayload {
+                                invite_code,
+                                sender_id: inner.local_participant_id.clone(),
+                                payload_json,
+                            });
+                        }
+                        return;
+                    }
+
+                    // Ensure a host session exists so the host sees the Approve join popup.
+                    if inner.active_session_id.is_none() {
+                        let host_name = inner.settings.display_name.clone();
+                        if let Ok(created) = inner.sessions.create_session(host_name, 3600) {
+                            let sid = created.id;
+                            let hid = created.host_id.clone();
+                            if let Some(s) = inner.sessions.get_mut(&sid) {
+                                s.invite.code = invite_code.clone();
+                            }
+                            inner.local_role = ParticipantRole::Host;
+                            inner.local_participant_id = hid;
+                            inner.active_session_id = Some(sid);
+                        }
+                    }
+                }
+
                 if let Some(sid) = inner.active_session_id {
                     if let Some(session) = inner.sessions.get_mut(&sid) {
-                        if session
-                            .submit_join_request(&invite_code, helper_id, helper_name.clone())
-                            .is_ok()
-                        {
-                            inner.timeline.record(
-                                TimelineEventKind::JoinRequested,
-                                &helper_name,
-                                "Remote helper requested to join session",
-                            );
-                        }
+                        session.pending_join = Some(relaynest_session::JoinRequest {
+                            request_id: uuid::Uuid::new_v4().to_string(),
+                            helper_id,
+                            helper_name: helper_name.clone(),
+                            requested_at: Utc::now(),
+                        });
+                        let _ = session
+                            .lifecycle
+                            .transition(SessionState::WaitingForApproval);
+                        inner.timeline.record(
+                            TimelineEventKind::JoinRequested,
+                            &helper_name,
+                            "Remote helper requested to join session",
+                        );
+                    }
+                }
+            }
+        }
+        SignalingWireMessage::PeerStatuses { online_ids } => {
+            if let Ok(mut inner) = state.lock() {
+                for dev in &mut inner.devices {
+                    let is_on = online_ids.iter().any(|id| id == &dev.remote_id);
+                    dev.online = is_on;
+                    dev.latency_ms = if is_on { Some(18) } else { None };
+                    if is_on {
+                        dev.last_seen = "Now".to_string();
                     }
                 }
             }
@@ -216,6 +291,7 @@ fn handle_protocol_envelope(state: &Arc<Mutex<AppInner>>, env: Envelope) {
             accepted,
             host_id,
             host_name,
+            reason,
             ..
         } => {
             if let Some(ref mut helper) = inner.helper_session {
@@ -246,7 +322,7 @@ fn handle_protocol_envelope(state: &Arc<Mutex<AppInner>>, env: Envelope) {
                     inner.timeline.record(
                         TimelineEventKind::JoinRejected,
                         &host_name,
-                        "Host rejected the join request",
+                        reason.unwrap_or_else(|| "Host rejected the join request".to_string()),
                     );
                 }
             }

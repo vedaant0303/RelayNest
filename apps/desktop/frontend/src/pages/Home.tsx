@@ -26,7 +26,7 @@ interface HomeProps {
   identity: LocalIdentity;
   devices: DeviceEntry[];
   onRotateOtp: () => void;
-  onQuickConnect: (remoteId: string) => void;
+  onQuickConnect: (remoteId: string, otp?: string) => void;
   onCreateSession: () => void;
   onStartExtra: (extra: "screen" | "files" | "terminal" | "whiteboard" | "record") => void;
   onAddDevice: (name: string, os: string, remoteId: string) => void;
@@ -46,11 +46,15 @@ export function Home({
   const [search, setSearch] = useState("");
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>(devices[0]?.id ?? "");
   const [remoteIdInput, setRemoteIdInput] = useState("");
+  const [remoteOtpInput, setRemoteOtpInput] = useState("");
   const [copiedId, setCopiedId] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newName, setNewName] = useState("");
   const [newOs, setNewOs] = useState("Windows 11");
   const [newRemoteId, setNewRemoteId] = useState("");
+  const [newOtp, setNewOtp] = useState("");
+  const [connectTarget, setConnectTarget] = useState<DeviceEntry | null>(null);
+  const [connectOtp, setConnectOtp] = useState("");
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
 
   const filteredDevices = devices.filter(
@@ -66,13 +70,19 @@ export function Home({
     setTimeout(() => setCopiedId(false), 1600);
   };
 
-  const handleCreateDevice = (e: React.FormEvent) => {
+  const handleCreateDevice = (e: React.FormEvent, connectImmediately = false) => {
     e.preventDefault();
-    if (!newName.trim()) return;
-    onAddDevice(newName, newOs, newRemoteId || "624 819 305");
+    if (!newName.trim() || !newRemoteId.trim()) return;
+    const rid = newRemoteId.trim();
+    const otp = newOtp.trim();
+    onAddDevice(newName, newOs, rid);
     setNewName("");
     setNewRemoteId("");
+    setNewOtp("");
     setShowAddModal(false);
+    if (connectImmediately) {
+      onQuickConnect(rid, otp);
+    }
   };
 
   return (
@@ -309,7 +319,8 @@ export function Home({
                       style={{ padding: "5px 10px", fontSize: 12 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onQuickConnect(dev.remote_id);
+                        setConnectTarget(dev);
+                        setConnectOtp("");
                       }}
                     >
                       Connect
@@ -458,7 +469,7 @@ export function Home({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              onQuickConnect(remoteIdInput);
+              onQuickConnect(remoteIdInput, remoteOtpInput);
             }}
             style={{ display: "flex", flexDirection: "column", gap: 10 }}
           >
@@ -467,6 +478,12 @@ export function Home({
               placeholder="Enter remote ID or RN-XXXX"
               value={remoteIdInput}
               onChange={(e) => setRemoteIdInput(e.target.value)}
+            />
+            <input
+              className="input mono"
+              placeholder="One-time password (e.g. 4 R Z 4 P 2)"
+              value={remoteOtpInput}
+              onChange={(e) => setRemoteOtpInput(e.target.value.toUpperCase())}
             />
             <button className="btn btn-primary" type="submit" style={{ width: "100%" }}>
               <Send size={14} /> Connect
@@ -510,8 +527,8 @@ export function Home({
 
       {showAddModal && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <form className="card modal-panel" onSubmit={handleCreateDevice}>
-            <h3 style={{ margin: "0 0 14px" }}>Add Authorized Device</h3>
+          <form className="card modal-panel" onSubmit={(e) => handleCreateDevice(e, true)}>
+            <h3 style={{ margin: "0 0 14px" }}>Add & Connect Device</h3>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
                 <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
@@ -519,7 +536,7 @@ export function Home({
                 </label>
                 <input
                   className="input"
-                  placeholder="Studio-Desktop"
+                  placeholder="My-Laptop"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   required
@@ -541,13 +558,25 @@ export function Home({
               </div>
               <div>
                 <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
-                  Relay ID (optional)
+                  Remote Relay ID
                 </label>
                 <input
                   className="input mono"
-                  placeholder="624 819 305"
+                  placeholder="198 669 905"
                   value={newRemoteId}
                   onChange={(e) => setNewRemoteId(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: 12, marginBottom: 5 }}>
+                  One-time password (to send connection request now)
+                </label>
+                <input
+                  className="input mono"
+                  placeholder="4 R Z 4 P 2"
+                  value={newOtp}
+                  onChange={(e) => setNewOtp(e.target.value.toUpperCase())}
                 />
               </div>
             </div>
@@ -556,8 +585,50 @@ export function Home({
               <button className="btn" type="button" onClick={() => setShowAddModal(false)}>
                 Cancel
               </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={(e) => handleCreateDevice(e as unknown as React.FormEvent, false)}
+              >
+                Save Only
+              </button>
               <button className="btn btn-primary" type="submit">
-                Save Device
+                Save & Request Connect
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {connectTarget && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <form
+            className="card modal-panel"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onQuickConnect(connectTarget.remote_id, connectOtp);
+              setConnectTarget(null);
+            }}
+          >
+            <h3 style={{ margin: "0 0 8px" }}>Connect to {connectTarget.name}</h3>
+            <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--text-secondary)" }}>
+              Enter the one-time password shown on <strong>{connectTarget.name}</strong> (ID:{" "}
+              <span className="mono">{connectTarget.remote_id}</span>) to send a screen & file
+              session request.
+            </p>
+            <input
+              className="input mono"
+              placeholder="One-time password (e.g. 4 R Z 4 P 2)"
+              value={connectOtp}
+              onChange={(e) => setConnectOtp(e.target.value.toUpperCase())}
+              required
+            />
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <button className="btn" type="button" onClick={() => setConnectTarget(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" type="submit">
+                Send Connection Request
               </button>
             </div>
           </form>

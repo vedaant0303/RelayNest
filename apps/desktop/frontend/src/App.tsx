@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { PermissionDialog } from "./components/PermissionDialog";
 import { StatusIndicator } from "./components/StatusIndicator";
 import { useSession } from "./hooks/useSession";
 import { ActiveSession } from "./pages/ActiveSession";
@@ -329,7 +330,7 @@ export function App() {
                 identity={identity}
                 devices={devices}
                 onRotateOtp={() => void rotateOtp()}
-                onQuickConnect={(id) => void quickConnect(id)}
+                onQuickConnect={(id, otp) => void quickConnect(id, otp)}
                 onCreateSession={() => void startCreateSession()}
                 onStartExtra={(extra) => void handleStartExtra(extra)}
                 onAddDevice={(name, os, remoteId) => void addDevice(name, os, remoteId)}
@@ -340,7 +341,7 @@ export function App() {
             {route === "devices" && (
               <MyDevices
                 devices={devices}
-                onConnect={(id) => void quickConnect(id)}
+                onConnect={(id, otp) => void quickConnect(id, otp)}
                 onAddDevice={(name, os, remoteId) => void addDevice(name, os, remoteId)}
                 onRemoveDevice={(id) => void removeDevice(id)}
               />
@@ -555,6 +556,18 @@ export function App() {
           </div>
         )}
       </div>
+
+      {snapshot?.pending_join && route !== "create" && (
+        <PermissionDialog
+          title="Approve incoming connection?"
+          description="Another computer entered your Relay ID and one-time password to request screen sharing and collaboration. Screen and control remain OFF until you allow them."
+          requesterName={snapshot.pending_join.helper_name}
+          confirmLabel="Accept & Open Session"
+          rejectLabel="Reject"
+          onConfirm={() => void decideJoin(true)}
+          onReject={() => void decideJoin(false)}
+        />
+      )}
     </div>
   );
 }

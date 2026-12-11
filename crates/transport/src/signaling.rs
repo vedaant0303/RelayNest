@@ -21,6 +21,14 @@ pub enum SignalingWireMessage {
         invite_code: String,
         helper_id: String,
         helper_name: String,
+        #[serde(default)]
+        otp: Option<String>,
+    },
+    CheckPeers {
+        relay_ids: Vec<String>,
+    },
+    PeerStatuses {
+        online_ids: Vec<String>,
     },
     RelayPayload {
         invite_code: String,

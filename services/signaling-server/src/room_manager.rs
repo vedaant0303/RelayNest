@@ -45,7 +45,7 @@ impl RoomManager {
             invite_code: invite_code.clone(),
             host_id,
             host_name,
-            expires_at: Utc::now() + Duration::seconds(ttl_seconds.clamp(30, 3600)),
+            expires_at: Utc::now() + Duration::seconds(ttl_seconds.clamp(30, 86400)),
             peers,
         };
         self.rooms.write().await.insert(invite_code, record);
@@ -56,12 +56,13 @@ impl RoomManager {
         invite_code: &str,
         helper_id: String,
         helper_name: String,
+        otp: Option<String>,
         peer_tx: Option<PeerTx>,
     ) -> Result<(), String> {
         let mut rooms = self.rooms.write().await;
         let room = rooms
             .get_mut(invite_code)
-            .ok_or_else(|| "invite code not found or expired".to_string())?;
+            .ok_or_else(|| "remote ID or invite code not found / offline".to_string())?;
 
         if Utc::now() >= room.expires_at {
             rooms.remove(invite_code);
@@ -77,9 +78,29 @@ impl RoomManager {
                 invite_code: invite_code.to_string(),
                 helper_id,
                 helper_name,
+                otp,
             });
         }
         Ok(())
+    }
+
+    pub async fn online_relay_ids(&self, relay_ids: &[String]) -> Vec<String> {
+        let now = Utc::now();
+        let rooms = self.rooms.read().await;
+        relay_ids
+            .iter()
+            .filter(|id| {
+                let normalized = format!(
+                    "ID-{}",
+                    id.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()
+                );
+                rooms
+                    .get(&normalized)
+                    .map(|r| r.expires_at > now)
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect()
     }
 
     pub async fn relay_payload(&self, invite_code: &str, sender_id: &str, payload_json: String) {

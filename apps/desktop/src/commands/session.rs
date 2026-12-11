@@ -14,6 +14,72 @@ use std::sync::Arc;
 use tauri::State;
 use uuid::Uuid;
 
+fn normalize_target_code(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim().to_uppercase();
+    if trimmed.starts_with("RN-") {
+        return normalize_invite_code(&trimmed).map_err(|e| e.to_string());
+    }
+    let alnum: String = trimmed.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if alnum.len() < 6 {
+        return Err("Enter a valid 9-digit Relay ID or RN-XXXX invite code".to_string());
+    }
+    Ok(format!("ID-{alnum}"))
+}
+
+#[tauri::command]
+pub fn register_host_listener(state: State<'_, AppState>) -> Result<LocalIdentity, String> {
+    let inner_arc = Arc::clone(&state.inner);
+    let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
+    let identity = inner.identity.clone();
+
+    if inner.ws_tx.is_none() && inner.active_session_id.is_none() && inner.helper_session.is_none() {
+        let host_name = inner.settings.display_name.clone();
+        let session = inner
+            .sessions
+            .create_session(host_name.clone(), 3600)
+            .map_err(|e| e.to_string())?;
+        let sid = session.id;
+        let host_id = session.host_id.clone();
+        let id_digits: String = identity
+            .relay_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
+        let room_code = format!("ID-{id_digits}");
+        if let Some(s) = inner.sessions.get_mut(&sid) {
+            s.invite.code = room_code.clone();
+        }
+        inner.active_session_id = Some(sid);
+        inner.local_role = ParticipantRole::Host;
+        inner.local_participant_id = host_id.clone();
+        let signaling_url = inner.settings.signaling_url.clone();
+        let tx = connect_signaling_session(
+            inner_arc,
+            signaling_url,
+            vec![SignalingWireMessage::CreateRoom {
+                session_id: sid,
+                invite_code: room_code,
+                host_id,
+                host_name,
+                ttl_seconds: 86400,
+            }],
+        );
+        inner.ws_tx = Some(tx);
+    }
+
+    Ok(identity)
+}
+
+#[tauri::command]
+pub fn refresh_device_statuses(state: State<'_, AppState>) -> Result<Vec<DeviceEntry>, String> {
+    let inner = state.inner.lock().map_err(|e| e.to_string())?;
+    let relay_ids: Vec<String> = inner.devices.iter().map(|d| d.remote_id.clone()).collect();
+    if let Some(tx) = &inner.ws_tx {
+        let _ = tx.send(SignalingWireMessage::CheckPeers { relay_ids });
+    }
+    Ok(inner.devices.clone())
+}
+
 #[tauri::command]
 pub fn get_local_identity(state: State<'_, AppState>) -> Result<LocalIdentity, String> {
     let inner = state.inner.lock().map_err(|e| e.to_string())?;
@@ -191,10 +257,11 @@ pub fn submit_join_request(
     state: State<'_, AppState>,
     invite_code: String,
     helper_name: String,
+    otp: Option<String>,
 ) -> Result<SessionSnapshot, String> {
     let inner_arc = Arc::clone(&state.inner);
     let mut inner = state.inner.lock().map_err(|e| e.to_string())?;
-    let normalized = normalize_invite_code(&invite_code).map_err(|e| e.to_string())?;
+    let normalized = normalize_target_code(&invite_code)?;
     let helper_id = Uuid::new_v4().to_string();
     let clean_name = helper_name.trim().to_string();
     if clean_name.is_empty() {
@@ -238,7 +305,7 @@ pub fn submit_join_request(
     inner.timeline.record(
         TimelineEventKind::JoinRequested,
         &clean_name,
-        format!("Requested to join room {normalized} (awaiting host consent)"),
+        format!("Requested to join {normalized} (awaiting host consent)"),
     );
     inner.metrics.status = ConnectionStatus::Connecting;
 
@@ -250,6 +317,7 @@ pub fn submit_join_request(
             invite_code: normalized,
             helper_id,
             helper_name: clean_name,
+            otp,
         }],
     );
     inner.ws_tx = Some(tx);

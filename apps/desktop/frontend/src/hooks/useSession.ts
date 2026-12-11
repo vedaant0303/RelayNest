@@ -53,7 +53,7 @@ export function useSession() {
           relaynestApi.getSettings(),
           relaynestApi.getRecentSessions(),
           relaynestApi.listMonitors(),
-          relaynestApi.getLocalIdentity(),
+          relaynestApi.registerHostListener(),
           relaynestApi.listDevices(),
         ]);
         setSettings(loadedSettings);
@@ -67,27 +67,29 @@ export function useSession() {
     })();
   }, []);
 
-  // Poll live backend snapshot while creating, joining, or inside an active cross-PC session.
+  // Poll live backend snapshot & device online status across all screens.
   useEffect(() => {
-    if (route !== "create" && route !== "join" && route !== "active") {
-      return;
-    }
     const timer = setInterval(() => {
       void (async () => {
         try {
           const live = await relaynestApi.getSessionSnapshot();
-          if (!live) return;
-          setSnapshot(live);
-          if (route === "join" && live.state === "active") {
-            setRoute("active");
-          } else if (route === "join" && live.state === "ended") {
-            setError("The host declined or closed the session.");
+          if (live) {
+            setSnapshot(live);
+            if (route === "join" && live.state === "active") {
+              setRoute("active");
+            } else if (route === "join" && live.state === "ended") {
+              setError("Connection rejected: check the Relay ID or one-time password.");
+            }
+          }
+          if (route === "home" || route === "devices") {
+            const refreshed = await relaynestApi.refreshDeviceStatuses();
+            setDevices(refreshed);
           }
         } catch {
           // Ignore transient poll errors.
         }
       })();
-    }, 350);
+    }, 450);
     return () => clearInterval(timer);
   }, [route]);
 
@@ -131,24 +133,24 @@ export function useSession() {
     [settings]
   );
 
-  const submitJoin = useCallback(async (inviteCode: string, helperName: string) => {
-    setError(null);
-    const snap = await relaynestApi.submitJoinRequest(inviteCode, helperName);
-    setSnapshot(snap);
-  }, []);
+  const submitJoin = useCallback(
+    async (inviteCode: string, helperName: string, otp?: string) => {
+      setError(null);
+      const snap = await relaynestApi.submitJoinRequest(inviteCode, helperName, otp);
+      setSnapshot(snap);
+    },
+    []
+  );
 
   const quickConnect = useCallback(
-    async (targetId: string) => {
+    async (targetId: string, otp?: string) => {
       setError(null);
       const trimmed = targetId.trim();
       if (!trimmed) {
         setRoute("join");
         return;
       }
-      const normalized = trimmed.toUpperCase().startsWith("RN-")
-        ? trimmed.toUpperCase()
-        : `RN-${trimmed.replace(/\s+/g, "-")}`;
-      const snap = await relaynestApi.submitJoinRequest(normalized, settings.display_name);
+      const snap = await relaynestApi.submitJoinRequest(trimmed, settings.display_name, otp);
       setSnapshot(snap);
       setRoute("join");
     },
@@ -178,6 +180,7 @@ export function useSession() {
       setSnapshot(null);
       setRecentSessions((prev) => [result, ...prev]);
       setRoute("summary");
+      void relaynestApi.registerHostListener().then(setIdentity);
     },
     [settings.display_name]
   );

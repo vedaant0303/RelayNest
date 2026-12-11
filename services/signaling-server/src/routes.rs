@@ -100,13 +100,18 @@ async fn handle_socket(socket: WebSocket, manager: Arc<RoomManager>) {
                     invite_code,
                     helper_id,
                     helper_name,
+                    otp,
                 }) => {
                     if let Err(err) = manager
-                        .join_room(&invite_code, helper_id, helper_name, Some(tx.clone()))
+                        .join_room(&invite_code, helper_id, helper_name, otp, Some(tx.clone()))
                         .await
                     {
                         let _ = tx.send(SignalingWireMessage::Error { message: err });
                     }
+                }
+                Ok(SignalingWireMessage::CheckPeers { relay_ids }) => {
+                    let online_ids = manager.online_relay_ids(&relay_ids).await;
+                    let _ = tx.send(SignalingWireMessage::PeerStatuses { online_ids });
                 }
                 Ok(SignalingWireMessage::RelayPayload {
                     invite_code,

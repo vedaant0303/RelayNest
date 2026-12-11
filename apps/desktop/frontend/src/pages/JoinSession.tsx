@@ -6,7 +6,7 @@ interface JoinSessionProps {
   defaultName: string;
   snapshot: SessionSnapshot | null;
   error: string | null;
-  onSubmitJoin: (inviteCode: string, helperName: string) => Promise<void>;
+  onSubmitJoin: (inviteCode: string, helperName: string, otp?: string) => Promise<void>;
   onEnterDemoActive: () => void;
   onBack: () => void;
 }
@@ -20,13 +20,14 @@ export function JoinSession({
   onBack,
 }: JoinSessionProps) {
   const [inviteCode, setInviteCode] = useState("");
+  const [otp, setOtp] = useState("");
   const [helperName, setHelperName] = useState(defaultName);
 
   const waiting = snapshot?.state === "waiting_for_approval";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSubmitJoin(inviteCode, helperName);
+    await onSubmitJoin(inviteCode, helperName, otp);
   };
 
   return (
@@ -50,14 +51,26 @@ export function JoinSession({
           <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <div>
               <label style={{ display: "block", fontSize: 12, marginBottom: 6, color: "var(--text-secondary)" }}>
-                Invite Code
+                Relay ID or Invite Code
               </label>
               <input
                 className="input mono"
-                placeholder="RN-4821-K7MP"
+                placeholder="198 669 905 or RN-4821-K7MP"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                 required
+              />
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: 12, marginBottom: 6, color: "var(--text-secondary)" }}>
+                One-time Password (if connecting by Relay ID)
+              </label>
+              <input
+                className="input mono"
+                placeholder="4 R Z 4 P 2"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.toUpperCase())}
               />
             </div>
 
