@@ -11,9 +11,11 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use relaynest_transport::SignalingWireMessage;
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tower_http::cors::CorsLayer;
+use tower_http::services::{ServeDir, ServeFile};
 
 #[derive(Serialize)]
 struct HealthResponse {
@@ -22,12 +24,23 @@ struct HealthResponse {
 }
 
 pub fn router(manager: Arc<RoomManager>) -> Router {
-    Router::new()
-        .route("/", get(health_handler))
+    let dist_dir = std::env::var("RELAYNEST_WEB_DIST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("apps/desktop/frontend/dist"));
+    let index_file = dist_dir.join("index.html");
+
+    let mut app = Router::new()
         .route("/health", get(health_handler))
-        .route("/ws", get(ws_handler))
-        .layer(CorsLayer::permissive())
-        .with_state(manager)
+        .route("/ws", get(ws_handler));
+
+    if index_file.exists() {
+        let serve = ServeDir::new(&dist_dir).not_found_service(ServeFile::new(index_file));
+        app = app.fallback_service(serve);
+    } else {
+        app = app.route("/", get(health_handler));
+    }
+
+    app.layer(CorsLayer::permissive()).with_state(manager)
 }
 
 async fn health_handler(State(manager): State<Arc<RoomManager>>) -> impl IntoResponse {

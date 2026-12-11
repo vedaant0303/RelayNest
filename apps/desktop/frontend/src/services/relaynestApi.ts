@@ -19,31 +19,28 @@ async function callTauri<T>(cmd: string, args?: Record<string, unknown>): Promis
   return invoke<T>(cmd, args);
 }
 
+function defaultWebSocketUrl(): string {
+  if (
+    typeof window !== "undefined" &&
+    window.location.protocol.startsWith("http") &&
+    !window.location.hostname.includes("tauri") &&
+    window.location.port !== "1420"
+  ) {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}/ws`;
+  }
+  return "wss://relaynest-signaling-server.onrender.com/ws";
+}
+
+function generateRelayId(): string {
+  const seg = () => String(100 + Math.floor(Math.random() * 900));
+  return `${seg()} ${seg()} ${seg()}`;
+}
+
 function generateOtpCode(): string {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(" ");
 }
-
-// Local browser fallback state so `npm run dev` in a standard browser is fully interactive.
-const mockState = {
-  settings: {
-    theme: "dark",
-    display_name: "dev.user",
-    signaling_url: "wss://relaynest-signaling-server.onrender.com/ws",
-    default_invite_ttl_seconds: 600,
-    default_save_dir: "Downloads/RelayNest",
-  } as AppSettings,
-  identity: {
-    relay_id: "458 721 903",
-    one_time_password: "9 F 7 K 2 D",
-    otp_expires_at: new Date(Date.now() + 600_000).toISOString(),
-  } as LocalIdentity,
-  devices: [] as DeviceEntry[],
-  snapshot: null as SessionSnapshot | null,
-  recent: [] as SessionSummary[],
-  frameSeq: 0,
-  pointerSeq: 1,
-};
 
 function generateInviteCode(): string {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -52,133 +49,563 @@ function generateInviteCode(): string {
   return `RN-${block()}-${block()}`;
 }
 
-function renderPreviewDataUrl(seq: number, monitorId: string): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = 960;
-  canvas.height = 540;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  ctx.fillStyle = "#101720";
-  ctx.fillRect(0, 0, 960, 540);
-  ctx.strokeStyle = "#1e293b";
-  for (let x = 0; x < 960; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 540);
-    ctx.stroke();
+function loadSavedDevices(): DeviceEntry[] {
+  try {
+    const raw = localStorage.getItem("relaynest_devices");
+    return raw ? (JSON.parse(raw) as DeviceEntry[]) : [];
+  } catch {
+    return [];
   }
-  ctx.fillStyle = "#182230";
-  ctx.fillRect(48, 44, 864, 420);
-  ctx.fillStyle = "#2dd4bf";
-  ctx.font = "bold 22px sans-serif";
-  ctx.fillText(`RelayNest Shared Screen (${monitorId})`, 80, 102);
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "16px monospace";
-  ctx.fillText(`Live Preview Frame #${seq}  •  Consent-Protected Stream`, 80, 140);
-  ctx.fillStyle = "#223044";
-  ctx.fillRect(80, 180, 360, 210);
-  ctx.fillRect(468, 180, 392, 210);
-  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+function saveDevices(devices: DeviceEntry[]) {
+  try {
+    localStorage.setItem("relaynest_devices", JSON.stringify(devices));
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+interface WireMessage {
+  type: string;
+  data: Record<string, unknown>;
+}
+
+const browserState = {
+  settings: {
+    theme: "dark",
+    display_name: "dev.user",
+    signaling_url: defaultWebSocketUrl(),
+    default_invite_ttl_seconds: 600,
+    default_save_dir: "Browser Downloads",
+  } as AppSettings,
+  identity: {
+    relay_id: generateRelayId(),
+    one_time_password: generateOtpCode(),
+    otp_expires_at: new Date(Date.now() + 600_000).toISOString(),
+  } as LocalIdentity,
+  devices: loadSavedDevices(),
+  snapshot: null as SessionSnapshot | null,
+  recent: [] as SessionSummary[],
+  localParticipantId: crypto.randomUUID(),
+  ws: null as WebSocket | null,
+  latestRemoteFrame: null as CapturedFrameDto | null,
+  captureStream: null as MediaStream | null,
+  captureTimer: null as number | null,
+  frameSeq: 0,
+  pointerSeq: 1,
+  outgoingFileChunks: new Map<string, string[]>(),
+  incomingFileBuffers: new Map<string, string[]>(),
+};
+
+function stopBrowserScreenCapture() {
+  if (browserState.captureTimer !== null) {
+    window.clearInterval(browserState.captureTimer);
+    browserState.captureTimer = null;
+  }
+  if (browserState.captureStream) {
+    browserState.captureStream.getTracks().forEach((t) => t.stop());
+    browserState.captureStream = null;
+  }
+}
+
+function sendRelayEnvelope(payloadType: string, payloadData?: unknown) {
+  const snap = browserState.snapshot;
+  const ws = browserState.ws;
+  if (!snap || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+  const envelope = {
+    message_id: crypto.randomUUID(),
+    session_id: snap.session_id,
+    sender_id: browserState.localParticipantId,
+    sent_at: new Date().toISOString(),
+    payload:
+      payloadData === undefined
+        ? { type: payloadType }
+        : { type: payloadType, data: payloadData },
+  };
+
+  ws.send(
+    JSON.stringify({
+      type: "relay_payload",
+      data: {
+        invite_code: snap.invite_code,
+        sender_id: browserState.localParticipantId,
+        payload_json: JSON.stringify(envelope),
+      },
+    })
+  );
+}
+
+function handleBrowserEnvelope(env: {
+  session_id: string;
+  sender_id: string;
+  payload: { type: string; data?: Record<string, unknown> };
+}) {
+  const snap = browserState.snapshot;
+  if (!snap) return;
+  const p = env.payload;
+  const d = (p.data ?? {}) as Record<string, unknown>;
+  const now = new Date().toISOString();
+
+  switch (p.type) {
+    case "join_decision": {
+      const accepted = Boolean(d.accepted);
+      if (accepted) {
+        snap.state = "active";
+        snap.connection_quality = "excellent";
+        snap.fps = 5;
+        const hostId = String(d.host_id ?? "host");
+        const hostName = String(d.host_name ?? "Host");
+        if (!snap.participants.some((part) => part.id === hostId)) {
+          snap.participants.unshift({
+            id: hostId,
+            display_name: hostName,
+            role: "host",
+            joined_at: now,
+            connected: true,
+          });
+        }
+        snap.timeline.push({
+          id: crypto.randomUUID(),
+          kind: "join_accepted",
+          actor: hostName,
+          description: "Host accepted your join request",
+          timestamp: now,
+        });
+      } else {
+        snap.state = "ended";
+        snap.timeline.push({
+          id: crypto.randomUUID(),
+          kind: "join_rejected",
+          actor: "Host",
+          description: "Host rejected the join request",
+          timestamp: now,
+        });
+      }
+      break;
+    }
+    case "permission_state": {
+      snap.permissions = p.data as unknown as SessionSnapshot["permissions"];
+      if (!snap.permissions.screen_view) {
+        browserState.latestRemoteFrame = null;
+      }
+      break;
+    }
+    case "control_request": {
+      const requester = String(d.requester_name ?? "Helper");
+      snap.pending_control_request = requester;
+      snap.timeline.push({
+        id: crypto.randomUUID(),
+        kind: "control_requested",
+        actor: requester,
+        description: "Helper requested remote control",
+        timestamp: now,
+      });
+      break;
+    }
+    case "control_decision": {
+      const granted = Boolean(d.granted);
+      snap.permissions.remote_control = granted && snap.permissions.screen_view;
+      snap.permissions.control_paused = false;
+      break;
+    }
+    case "screen_frame": {
+      const header = d.header as CapturedFrameDto["header"];
+      const b64 = String(d.encoded_bytes_b64 ?? "");
+      browserState.latestRemoteFrame = {
+        header,
+        data_url: `data:image/jpeg;base64,${b64}`,
+      };
+      snap.connection_quality = "excellent";
+      snap.fps = 5;
+      break;
+    }
+    case "chat": {
+      const msg = p.data as unknown as ChatPayload;
+      snap.chat.push(msg);
+      snap.timeline.push({
+        id: crypto.randomUUID(),
+        kind: "chat_sent",
+        actor: msg.sender_name,
+        description: `Message: ${msg.text}`,
+        timestamp: msg.sent_at,
+      });
+      break;
+    }
+    case "annotation": {
+      const ann = p.data as unknown as AnnotationPayload;
+      snap.annotations.push(ann);
+      snap.timeline.push({
+        id: crypto.randomUUID(),
+        kind: "annotation_placed",
+        actor: ann.author_name,
+        description: `Placed pointer #${ann.number}`,
+        timestamp: now,
+      });
+      break;
+    }
+    case "clear_annotations": {
+      snap.annotations = [];
+      break;
+    }
+    case "file_offer": {
+      const item: TransferItem = {
+        transfer_id: String(d.transfer_id),
+        file_name: String(d.file_name),
+        size_bytes: Number(d.size_bytes ?? 0),
+        bytes_transferred: 0,
+        sha256_hex: String(d.sha256_hex ?? ""),
+        direction: "incoming",
+        status: "pending_approval",
+        save_path: null,
+        created_at: now,
+        updated_at: now,
+      };
+      snap.transfers.push(item);
+      snap.timeline.push({
+        id: crypto.randomUUID(),
+        kind: "file_offered",
+        actor: "Peer",
+        description: `Incoming file offer '${item.file_name}'`,
+        timestamp: now,
+      });
+      break;
+    }
+    case "file_decision": {
+      const tid = String(d.transfer_id);
+      const accepted = Boolean(d.accepted);
+      const item = snap.transfers.find((t) => t.transfer_id === tid);
+      if (!accepted) {
+        if (item) item.status = "rejected";
+        browserState.outgoingFileChunks.delete(tid);
+      } else {
+        const chunks = browserState.outgoingFileChunks.get(tid);
+        browserState.outgoingFileChunks.delete(tid);
+        if (item) {
+          item.status = "completed";
+          item.bytes_transferred = item.size_bytes;
+        }
+        if (chunks) {
+          chunks.forEach((data_b64, idx) => {
+            sendRelayEnvelope("file_chunk", {
+              transfer_id: tid,
+              chunk_index: idx,
+              total_chunks: chunks.length,
+              data_b64,
+            });
+          });
+        }
+      }
+      break;
+    }
+    case "file_chunk": {
+      const tid = String(d.transfer_id);
+      const chunkIndex = Number(d.chunk_index ?? 0);
+      const totalChunks = Number(d.total_chunks ?? 1);
+      const dataB64 = String(d.data_b64 ?? "");
+      const item = snap.transfers.find((t) => t.transfer_id === tid);
+      if (!item || (item.status !== "approved" && item.status !== "in_progress")) {
+        return;
+      }
+      const list = browserState.incomingFileBuffers.get(tid) ?? [];
+      list.push(dataB64);
+      browserState.incomingFileBuffers.set(tid, list);
+      item.status = "in_progress";
+      item.bytes_transferred = Math.min(
+        item.size_bytes,
+        list.reduce((acc, b) => acc + Math.floor((b.length * 3) / 4), 0)
+      );
+
+      if (chunkIndex + 1 >= totalChunks) {
+        const byteArrays = list.map((b) => {
+          const bin = atob(b);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return arr;
+        });
+        const blob = new Blob(byteArrays);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = item.file_name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        item.status = "completed";
+        item.bytes_transferred = item.size_bytes;
+        item.save_path = `Downloads/${item.file_name}`;
+        browserState.incomingFileBuffers.delete(tid);
+      }
+      break;
+    }
+    case "file_cancel": {
+      const tid = String(d.transfer_id);
+      const item = snap.transfers.find((t) => t.transfer_id === tid);
+      if (item) item.status = "cancelled";
+      break;
+    }
+    case "session_ended": {
+      stopBrowserScreenCapture();
+      snap.state = "ended";
+      snap.permissions.screen_view = false;
+      snap.permissions.remote_control = false;
+      browserState.latestRemoteFrame = null;
+      snap.timeline.push({
+        id: crypto.randomUUID(),
+        kind: "session_ended",
+        actor: String(d.ended_by ?? "Peer"),
+        description: "Peer ended the session",
+        timestamp: now,
+      });
+      break;
+    }
+  }
+}
+
+async function openBrowserSignaling(initialWire: WireMessage): Promise<void> {
+  if (browserState.ws) {
+    try {
+      browserState.ws.close();
+    } catch {
+      // Ignore close error.
+    }
+    browserState.ws = null;
+  }
+
+  const url = browserState.settings.signaling_url || defaultWebSocketUrl();
+  await new Promise<void>((resolve, reject) => {
+    const ws = new WebSocket(url);
+    let settled = false;
+
+    const timeout = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(); // Do not block UI if Render is cold-starting; socket events still attach.
+      }
+    }, 5000);
+
+    ws.onopen = () => {
+      browserState.ws = ws;
+      ws.send(JSON.stringify(initialWire));
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timeout);
+        resolve();
+      }
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const wire = JSON.parse(String(event.data)) as WireMessage;
+        const snap = browserState.snapshot;
+        if (!snap) return;
+
+        if (wire.type === "join_room") {
+          const helperId = String(wire.data.helper_id ?? "");
+          const helperName = String(wire.data.helper_name ?? "Helper");
+          snap.state = "waiting_for_approval";
+          snap.pending_join = {
+            request_id: crypto.randomUUID(),
+            helper_id: helperId,
+            helper_name: helperName,
+            requested_at: new Date().toISOString(),
+          };
+          snap.timeline.push({
+            id: crypto.randomUUID(),
+            kind: "join_requested",
+            actor: helperName,
+            description: "Remote helper requested to join the room",
+            timestamp: new Date().toISOString(),
+          });
+        } else if (wire.type === "relay_payload") {
+          const env = JSON.parse(String(wire.data.payload_json ?? "{}"));
+          handleBrowserEnvelope(env);
+        } else if (wire.type === "close_room") {
+          stopBrowserScreenCapture();
+          snap.state = "ended";
+          snap.permissions.screen_view = false;
+          snap.permissions.remote_control = false;
+        }
+      } catch {
+        // Ignore malformed frame.
+      }
+    };
+
+    ws.onerror = () => {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timeout);
+        reject(new Error(`Unable to connect to signaling server at ${url}`));
+      }
+    };
+  });
+}
+
+async function startBrowserScreenCapture(): Promise<void> {
+  stopBrowserScreenCapture();
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    throw new Error("This browser does not support screen capture (getDisplayMedia).");
+  }
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { frameRate: 8 },
+    audio: false,
+  });
+  browserState.captureStream = stream;
+
+  const video = document.createElement("video");
+  video.srcObject = stream;
+  video.muted = true;
+  await video.play();
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+
+  const track = stream.getVideoTracks()[0];
+  if (track) {
+    track.onended = () => {
+      void relaynestApi.stopSharing();
+    };
+  }
+
+  const pushFrame = () => {
+    const snap = browserState.snapshot;
+    if (!snap || !snap.permissions.screen_view || !ctx || video.videoWidth === 0) return;
+    const scale = video.videoWidth > 1280 ? 1280 / video.videoWidth : 1;
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
+    const b64 = dataUrl.split(",")[1] ?? "";
+    browserState.frameSeq += 1;
+    const header = {
+      monitor_id: "browser-display",
+      sequence: browserState.frameSeq,
+      width: canvas.width,
+      height: canvas.height,
+      format: "jpeg",
+      timestamp_ms: Date.now(),
+    };
+    browserState.latestRemoteFrame = { header, data_url: dataUrl };
+    sendRelayEnvelope("screen_frame", { header, encoded_bytes_b64: b64 });
+  };
+
+  pushFrame();
+  browserState.captureTimer = window.setInterval(pushFrame, 250);
 }
 
 export const relaynestApi = {
   async getLocalIdentity(): Promise<LocalIdentity> {
     if (isTauri()) return callTauri("get_local_identity");
-    return { ...mockState.identity };
+    return { ...browserState.identity };
   },
 
   async rotateOtp(): Promise<LocalIdentity> {
     if (isTauri()) return callTauri("rotate_otp");
-    mockState.identity = {
-      ...mockState.identity,
+    browserState.identity = {
+      ...browserState.identity,
       one_time_password: generateOtpCode(),
       otp_expires_at: new Date(Date.now() + 600_000).toISOString(),
     };
-    return { ...mockState.identity };
+    return { ...browserState.identity };
   },
 
   async listDevices(): Promise<DeviceEntry[]> {
     if (isTauri()) return callTauri("list_devices");
-    return [...mockState.devices];
+    return [...browserState.devices];
   },
 
   async addDevice(name: string, os: string, remoteId: string): Promise<DeviceEntry[]> {
     if (isTauri()) return callTauri("add_device", { name, os, remoteId });
-    mockState.devices.push({
+    browserState.devices.push({
       id: crypto.randomUUID(),
       name: name.trim(),
-      os: os.trim() || "Windows 11",
-      remote_id: remoteId.trim() || "512 904 118",
-      online: true,
-      latency_ms: 14,
-      last_seen: "Now",
+      os: os.trim() || "Browser",
+      remote_id: remoteId.trim(),
+      online: false,
+      latency_ms: null,
+      last_seen: "Saved",
     });
-    return [...mockState.devices];
+    saveDevices(browserState.devices);
+    return [...browserState.devices];
   },
 
   async removeDevice(deviceId: string): Promise<DeviceEntry[]> {
     if (isTauri()) return callTauri("remove_device", { deviceId });
-    mockState.devices = mockState.devices.filter((d) => d.id !== deviceId);
-    return [...mockState.devices];
+    browserState.devices = browserState.devices.filter((d) => d.id !== deviceId);
+    saveDevices(browserState.devices);
+    return [...browserState.devices];
   },
 
   async runRemoteTerminalCommand(command: string): Promise<string> {
     if (isTauri()) return callTauri("run_remote_terminal_command", { command });
-    if (!mockState.snapshot?.permissions.remote_control || mockState.snapshot.permissions.control_paused) {
+    if (
+      !browserState.snapshot?.permissions.remote_control ||
+      browserState.snapshot.permissions.control_paused
+    ) {
       throw new Error("Remote control must be granted before running terminal diagnostics");
     }
     const trimmed = command.trim();
     const map: Record<string, string> = {
       help: "Available diagnostic commands: status, monitors, permissions, ping, whoami, clear",
-      status: "RelayNest session active • E2EE ChaCha20-Poly1305 • Consent verified",
-      monitors: "monitor-1: Primary Display (1920x1080) • monitor-2: Secondary Monitor",
+      status: "RelayNest WebSocket session active • Consent verified",
+      monitors: "browser-display: Shared Display/Window/Tab",
       permissions: "ScreenView=ON, RemoteControl=ON, FileTransfer=APPROVED_ONLY",
-      ping: "Signaling RTT: 14 ms • Packet loss: 0.0%",
-      whoami: "Authorized RelayNest Participant (consent-gated shell)",
+      ping: `Signaling endpoint: ${browserState.settings.signaling_url}`,
+      whoami: "Authorized RelayNest Participant",
     };
-    return `relaynest$ ${trimmed}\n${map[trimmed] ?? `Executed safe diagnostic check: '${trimmed}' (exit 0)`}`;
+    return `relaynest$ ${trimmed}\n${map[trimmed] ?? `Executed safe check: '${trimmed}' (exit 0)`}`;
   },
 
   async getSettings(): Promise<AppSettings> {
     if (isTauri()) return callTauri("get_settings");
-    return { ...mockState.settings };
+    return { ...browserState.settings };
   },
 
   async updateSettings(settings: AppSettings): Promise<AppSettings> {
     if (isTauri()) return callTauri("update_settings", { settings });
-    mockState.settings = { ...settings };
-    return { ...mockState.settings };
+    browserState.settings = { ...settings };
+    return { ...browserState.settings };
   },
 
   async getRecentSessions(): Promise<SessionSummary[]> {
     if (isTauri()) return callTauri("get_recent_sessions");
-    return [...mockState.recent];
+    return [...browserState.recent];
   },
 
   async getSessionSnapshot(): Promise<SessionSnapshot | null> {
     if (isTauri()) return callTauri("get_session_snapshot");
-    return mockState.snapshot ? structuredClone(mockState.snapshot) : null;
+    return browserState.snapshot ? structuredClone(browserState.snapshot) : null;
   },
 
   async dispatchRemoteInput(command: Record<string, unknown>): Promise<void> {
     if (isTauri()) return callTauri("dispatch_remote_input", { command });
+    if (browserState.snapshot?.permissions.remote_control) {
+      sendRelayEnvelope("input", command);
+    }
   },
 
   async createSession(hostName: string, ttlSeconds?: number): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("create_session", { hostName, ttlSeconds });
     const now = new Date();
-    const expires = new Date(now.getTime() + (ttlSeconds ?? 600) * 1000);
-    mockState.pointerSeq = 1;
-    mockState.snapshot = {
-      session_id: crypto.randomUUID(),
-      invite_code: generateInviteCode(),
+    const ttl = ttlSeconds ?? 600;
+    const expires = new Date(now.getTime() + ttl * 1000);
+    const sessionId = crypto.randomUUID();
+    const inviteCode = generateInviteCode();
+    const cleanHost = hostName.trim() || "Host";
+
+    browserState.pointerSeq = 1;
+    browserState.latestRemoteFrame = null;
+    browserState.snapshot = {
+      session_id: sessionId,
+      invite_code: inviteCode,
       expires_at: expires.toISOString(),
       state: "created",
       local_role: "host",
       participants: [
         {
-          id: "host-1",
-          display_name: hostName.trim() || "Alex",
+          id: browserState.localParticipantId,
+          display_name: cleanHost,
           role: "host",
           joined_at: now.toISOString(),
           connected: true,
@@ -202,14 +629,30 @@ export const relaynestApi = {
         {
           id: crypto.randomUUID(),
           kind: "session_created",
-          actor: hostName.trim() || "Alex",
+          actor: cleanHost,
           description: "Created temporary support session (screen sharing and control OFF)",
           timestamp: now.toISOString(),
         },
       ],
       transfers: [],
     };
-    return structuredClone(mockState.snapshot);
+
+    try {
+      await openBrowserSignaling({
+        type: "create_room",
+        data: {
+          session_id: sessionId,
+          invite_code: inviteCode,
+          host_id: browserState.localParticipantId,
+          host_name: cleanHost,
+          ttl_seconds: ttl,
+        },
+      });
+    } catch {
+      // Allow local preview even if signaling server is unreachable.
+    }
+
+    return structuredClone(browserState.snapshot);
   },
 
   async submitJoinRequest(inviteCode: string, helperName: string): Promise<SessionSnapshot> {
@@ -219,7 +662,9 @@ export const relaynestApi = {
     if (!normalized.startsWith("RN-") || normalized.length < 6) {
       throw new Error("Invite code must start with 'RN-'");
     }
-    mockState.snapshot = {
+    const cleanHelper = helperName.trim() || "Helper";
+    browserState.latestRemoteFrame = null;
+    browserState.snapshot = {
       session_id: crypto.randomUUID(),
       invite_code: normalized,
       expires_at: new Date(now.getTime() + 600_000).toISOString(),
@@ -227,9 +672,9 @@ export const relaynestApi = {
       local_role: "helper",
       participants: [
         {
-          id: "host-1",
-          display_name: "Alex (Host)",
-          role: "host",
+          id: browserState.localParticipantId,
+          display_name: cleanHelper,
+          role: "helper",
           joined_at: now.toISOString(),
           connected: true,
         },
@@ -242,12 +687,7 @@ export const relaynestApi = {
         control_paused: false,
         last_updated: now.toISOString(),
       },
-      pending_join: {
-        request_id: crypto.randomUUID(),
-        helper_id: "helper-1",
-        helper_name: helperName.trim() || "Sam",
-        requested_at: now.toISOString(),
-      },
+      pending_join: null,
       pending_control_request: null,
       connection_quality: "disconnected",
       fps: 0,
@@ -257,143 +697,190 @@ export const relaynestApi = {
         {
           id: crypto.randomUUID(),
           kind: "join_requested",
-          actor: helperName.trim() || "Sam",
-          description: "Requested to join session (awaiting host consent)",
+          actor: cleanHelper,
+          description: `Requested to join room ${normalized} (awaiting host consent)`,
           timestamp: now.toISOString(),
         },
       ],
       transfers: [],
     };
-    return structuredClone(mockState.snapshot);
+
+    await openBrowserSignaling({
+      type: "join_room",
+      data: {
+        invite_code: normalized,
+        helper_id: browserState.localParticipantId,
+        helper_name: cleanHelper,
+      },
+    });
+
+    return structuredClone(browserState.snapshot);
   },
 
   async simulateIncomingJoin(helperName: string): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("simulate_incoming_join", { helperName });
-    if (!mockState.snapshot) throw new Error("No active session");
+    if (!browserState.snapshot) throw new Error("No active session");
     const now = new Date().toISOString();
-    mockState.snapshot.state = "waiting_for_approval";
-    mockState.snapshot.pending_join = {
+    browserState.snapshot.state = "waiting_for_approval";
+    browserState.snapshot.pending_join = {
       request_id: crypto.randomUUID(),
-      helper_id: "helper-1",
+      helper_id: "helper-preview",
       helper_name: helperName,
       requested_at: now,
     };
-    mockState.snapshot.timeline.push({
+    browserState.snapshot.timeline.push({
       id: crypto.randomUUID(),
       kind: "join_requested",
       actor: helperName,
       description: "Helper requested permission to join the room",
       timestamp: now,
     });
-    return structuredClone(mockState.snapshot);
+    return structuredClone(browserState.snapshot);
   },
 
   async decideJoinRequest(accepted: boolean): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("decide_join_request", { accepted });
-    if (!mockState.snapshot || !mockState.snapshot.pending_join) {
-      throw new Error("No pending join request");
-    }
-    const pending = mockState.snapshot.pending_join;
-    mockState.snapshot.pending_join = null;
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+    const pending = snap.pending_join;
+    snap.pending_join = null;
     const now = new Date().toISOString();
+
     if (accepted) {
-      mockState.snapshot.state = "active";
-      mockState.snapshot.connection_quality = "excellent";
-      mockState.snapshot.fps = 15;
-      mockState.snapshot.participants.push({
-        id: pending.helper_id,
-        display_name: pending.helper_name,
-        role: "helper",
-        joined_at: now,
-        connected: true,
-      });
-      mockState.snapshot.timeline.push({
+      snap.state = "active";
+      snap.connection_quality = "excellent";
+      snap.fps = 5;
+      if (pending && !snap.participants.some((p) => p.id === pending.helper_id)) {
+        snap.participants.push({
+          id: pending.helper_id,
+          display_name: pending.helper_name,
+          role: "helper",
+          joined_at: now,
+          connected: true,
+        });
+      }
+      snap.timeline.push({
         id: crypto.randomUUID(),
         kind: "join_accepted",
         actor: "Host",
-        description: `Accepted join request from ${pending.helper_name}`,
+        description: `Accepted join request${pending ? ` from ${pending.helper_name}` : ""}`,
         timestamp: now,
       });
     } else {
-      mockState.snapshot.state = "created";
-      mockState.snapshot.timeline.push({
+      snap.state = "created";
+      snap.timeline.push({
         id: crypto.randomUUID(),
         kind: "join_rejected",
         actor: "Host",
-        description: `Rejected join request from ${pending.helper_name}`,
+        description: "Rejected join request",
         timestamp: now,
       });
     }
-    return structuredClone(mockState.snapshot);
+
+    const host = snap.participants.find((p) => p.role === "host");
+    sendRelayEnvelope("join_decision", {
+      accepted,
+      host_id: host?.id ?? browserState.localParticipantId,
+      host_name: host?.display_name ?? browserState.settings.display_name,
+      reason: null,
+      ephemeral_public_key: null,
+    });
+
+    return structuredClone(snap);
   },
 
   async toggleScreenSharing(enabled: boolean): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("toggle_screen_sharing", { enabled });
-    if (!mockState.snapshot) throw new Error("No active session");
-    mockState.snapshot.permissions.screen_view = enabled;
-    if (!enabled) {
-      mockState.snapshot.permissions.remote_control = false;
-      mockState.snapshot.permissions.control_paused = false;
-      mockState.snapshot.pending_control_request = null;
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+
+    if (enabled) {
+      await startBrowserScreenCapture();
+      snap.permissions.screen_view = true;
+    } else {
+      stopBrowserScreenCapture();
+      snap.permissions.screen_view = false;
+      snap.permissions.remote_control = false;
+      snap.permissions.control_paused = false;
+      snap.pending_control_request = null;
+      browserState.latestRemoteFrame = null;
     }
-    mockState.snapshot.timeline.push({
+    snap.permissions.last_updated = new Date().toISOString();
+    snap.timeline.push({
       id: crypto.randomUUID(),
       kind: enabled ? "sharing_started" : "sharing_stopped",
       actor: "Host",
       description: enabled
         ? "Started screen sharing"
         : "Stopped screen sharing (remote control disabled)",
-      timestamp: new Date().toISOString(),
+      timestamp: snap.permissions.last_updated,
     });
-    return structuredClone(mockState.snapshot);
+
+    sendRelayEnvelope("permission_state", snap.permissions);
+    return structuredClone(snap);
   },
 
   async requestRemoteControl(requesterName: string): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("request_remote_control", { requesterName });
-    if (!mockState.snapshot) throw new Error("No active session");
-    mockState.snapshot.pending_control_request = requesterName;
-    mockState.snapshot.timeline.push({
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+    if (snap.local_role === "helper") {
+      sendRelayEnvelope("control_request", {
+        requester_id: browserState.localParticipantId,
+        requester_name: requesterName,
+        reason: null,
+      });
+    } else {
+      snap.pending_control_request = requesterName;
+    }
+    snap.timeline.push({
       id: crypto.randomUUID(),
       kind: "control_requested",
       actor: requesterName,
       description: "Requested remote keyboard & mouse control",
       timestamp: new Date().toISOString(),
     });
-    return structuredClone(mockState.snapshot);
+    return structuredClone(snap);
   },
 
   async decideRemoteControl(granted: boolean): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("decide_remote_control", { granted });
-    if (!mockState.snapshot) throw new Error("No active session");
-    if (granted && !mockState.snapshot.permissions.screen_view) {
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+    if (granted && !snap.permissions.screen_view) {
       throw new Error("Screen sharing must be active before granting remote control");
     }
-    mockState.snapshot.pending_control_request = null;
-    mockState.snapshot.permissions.remote_control = granted;
-    mockState.snapshot.permissions.control_paused = false;
-    mockState.snapshot.timeline.push({
+    snap.pending_control_request = null;
+    snap.permissions.remote_control = granted;
+    snap.permissions.control_paused = false;
+    snap.permissions.last_updated = new Date().toISOString();
+    snap.timeline.push({
       id: crypto.randomUUID(),
       kind: granted ? "control_granted" : "control_revoked",
       actor: "Host",
       description: granted ? "Granted remote control to helper" : "Denied or revoked remote control",
-      timestamp: new Date().toISOString(),
+      timestamp: snap.permissions.last_updated,
     });
-    return structuredClone(mockState.snapshot);
+    sendRelayEnvelope("control_decision", { granted, reason: null });
+    sendRelayEnvelope("permission_state", snap.permissions);
+    return structuredClone(snap);
   },
 
   async pauseRemoteControl(paused: boolean): Promise<SessionSnapshot> {
     if (isTauri()) return callTauri("pause_remote_control", { paused });
-    if (!mockState.snapshot) throw new Error("No active session");
-    mockState.snapshot.permissions.control_paused =
-      paused && mockState.snapshot.permissions.remote_control;
-    mockState.snapshot.timeline.push({
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+    snap.permissions.control_paused = paused && snap.permissions.remote_control;
+    snap.permissions.last_updated = new Date().toISOString();
+    snap.timeline.push({
       id: crypto.randomUUID(),
       kind: paused ? "control_paused" : "control_granted",
       actor: "Host",
       description: paused ? "Paused remote control" : "Resumed remote control",
-      timestamp: new Date().toISOString(),
+      timestamp: snap.permissions.last_updated,
     });
-    return structuredClone(mockState.snapshot);
+    sendRelayEnvelope("permission_state", snap.permissions);
+    return structuredClone(snap);
   },
 
   async stopSharing(): Promise<SessionSnapshot> {
@@ -405,22 +892,13 @@ export const relaynestApi = {
     if (isTauri()) return callTauri("list_monitors");
     return [
       {
-        id: "monitor-1",
-        name: "Primary Display",
-        width: 1920,
-        height: 1080,
+        id: "browser-display",
+        name: "Browser Screen Share",
+        width: 1280,
+        height: 720,
         x: 0,
         y: 0,
         is_primary: true,
-      },
-      {
-        id: "monitor-2",
-        name: "Secondary Monitor",
-        width: 1440,
-        height: 900,
-        x: 1920,
-        y: 0,
-        is_primary: false,
       },
     ];
   },
@@ -429,41 +907,34 @@ export const relaynestApi = {
     if (isTauri()) return callTauri("select_monitor", { monitorId });
   },
 
-  async captureScreenFrame(monitorId = "monitor-1"): Promise<CapturedFrameDto> {
+  async captureScreenFrame(_monitorId = "browser-display"): Promise<CapturedFrameDto> {
     if (isTauri()) return callTauri("capture_screen_frame");
-    mockState.frameSeq += 1;
-    return {
-      header: {
-        monitor_id: monitorId,
-        sequence: mockState.frameSeq,
-        width: 960,
-        height: 540,
-        format: "jpeg",
-        timestamp_ms: Date.now(),
-      },
-      data_url: renderPreviewDataUrl(mockState.frameSeq, monitorId),
-    };
+    if (!browserState.latestRemoteFrame) {
+      throw new Error("Waiting for host screen frame");
+    }
+    return browserState.latestRemoteFrame;
   },
 
   async sendChatMessage(senderName: string, text: string): Promise<ChatPayload> {
     if (isTauri()) return callTauri("send_chat_message", { senderName, text });
-    if (!mockState.snapshot) throw new Error("No active session");
+    if (!browserState.snapshot) throw new Error("No active session");
     const msg: ChatPayload = {
       message_id: crypto.randomUUID(),
-      sender_id: "local",
+      sender_id: browserState.localParticipantId,
       sender_name: senderName,
-      sender_role: mockState.snapshot.local_role,
+      sender_role: browserState.snapshot.local_role,
       text: text.trim(),
       sent_at: new Date().toISOString(),
     };
-    mockState.snapshot.chat.push(msg);
-    mockState.snapshot.timeline.push({
+    browserState.snapshot.chat.push(msg);
+    browserState.snapshot.timeline.push({
       id: crypto.randomUUID(),
       kind: "chat_sent",
       actor: senderName,
       description: `Message: ${msg.text}`,
       timestamp: msg.sent_at,
     });
+    sendRelayEnvelope("chat", msg);
     return msg;
   },
 
@@ -474,64 +945,86 @@ export const relaynestApi = {
     label?: string
   ): Promise<AnnotationPayload> {
     if (isTauri()) return callTauri("add_annotation", { authorName, xNorm, yNorm, label });
-    if (!mockState.snapshot) throw new Error("No active session");
+    if (!browserState.snapshot) throw new Error("No active session");
     const ann: AnnotationPayload = {
       id: crypto.randomUUID(),
-      number: mockState.pointerSeq++,
+      number: browserState.pointerSeq++,
       kind: "numbered_pointer",
-      author_id: "local",
+      author_id: browserState.localParticipantId,
       author_name: authorName,
       x_norm: xNorm,
       y_norm: yNorm,
       label: label ?? null,
       expires_at: new Date(Date.now() + 25_000).toISOString(),
     };
-    mockState.snapshot.annotations.push(ann);
-    mockState.snapshot.timeline.push({
+    browserState.snapshot.annotations.push(ann);
+    browserState.snapshot.timeline.push({
       id: crypto.randomUUID(),
       kind: "annotation_placed",
       actor: authorName,
       description: `Placed pointer #${ann.number}`,
       timestamp: new Date().toISOString(),
     });
+    sendRelayEnvelope("annotation", ann);
     return ann;
   },
 
   async clearAnnotations(): Promise<void> {
     if (isTauri()) return callTauri("clear_annotations");
-    if (mockState.snapshot) mockState.snapshot.annotations = [];
+    if (browserState.snapshot) browserState.snapshot.annotations = [];
+    sendRelayEnvelope("clear_annotations");
   },
 
-  async queueOutgoingFile(fileName: string, contentsB64: string, sizeBytes?: number): Promise<TransferItem> {
+  async queueOutgoingFile(
+    fileName: string,
+    contentsB64: string,
+    sizeBytes?: number
+  ): Promise<TransferItem> {
     if (isTauri()) return callTauri("queue_outgoing_file", { fileName, contentsB64 });
-    if (!mockState.snapshot) throw new Error("No active session");
+    if (!browserState.snapshot) throw new Error("No active session");
     const now = new Date().toISOString();
+    const tid = crypto.randomUUID();
+    const cleanName = fileName.replace(/[/\\]/g, "_");
+    const chunks: string[] = [];
+    const chunkSize = 48 * 1024;
+    for (let i = 0; i < contentsB64.length; i += chunkSize) {
+      chunks.push(contentsB64.slice(i, i + chunkSize));
+    }
+    if (chunks.length === 0) chunks.push("");
+    browserState.outgoingFileChunks.set(tid, chunks);
+
     const item: TransferItem = {
-      transfer_id: crypto.randomUUID(),
-      file_name: fileName,
-      size_bytes: sizeBytes ?? Math.max(128, Math.floor((contentsB64.length * 3) / 4)),
-      bytes_transferred: sizeBytes ?? Math.max(128, Math.floor((contentsB64.length * 3) / 4)),
-      sha256_hex: "a".repeat(64),
+      transfer_id: tid,
+      file_name: cleanName,
+      size_bytes: sizeBytes ?? Math.max(1, Math.floor((contentsB64.length * 3) / 4)),
+      bytes_transferred: 0,
+      sha256_hex: "0".repeat(64),
       direction: "outgoing",
       status: "pending_approval",
       save_path: null,
       created_at: now,
       updated_at: now,
     };
-    mockState.snapshot.transfers.push(item);
-    mockState.snapshot.timeline.push({
+    browserState.snapshot.transfers.push(item);
+    browserState.snapshot.timeline.push({
       id: crypto.randomUUID(),
       kind: "file_offered",
       actor: "You",
-      description: `Offered file '${fileName}'`,
+      description: `Offered file '${cleanName}'`,
       timestamp: now,
+    });
+    sendRelayEnvelope("file_offer", {
+      transfer_id: tid,
+      file_name: cleanName,
+      size_bytes: item.size_bytes,
+      sha256_hex: item.sha256_hex,
     });
     return item;
   },
 
   async simulateIncomingFileOffer(fileName: string, sizeBytes: number): Promise<TransferItem> {
     if (isTauri()) return callTauri("simulate_incoming_file_offer", { fileName, sizeBytes });
-    if (!mockState.snapshot) throw new Error("No active session");
+    if (!browserState.snapshot) throw new Error("No active session");
     const now = new Date().toISOString();
     const item: TransferItem = {
       transfer_id: crypto.randomUUID(),
@@ -545,60 +1038,69 @@ export const relaynestApi = {
       created_at: now,
       updated_at: now,
     };
-    mockState.snapshot.transfers.push(item);
-    mockState.snapshot.timeline.push({
-      id: crypto.randomUUID(),
-      kind: "file_offered",
-      actor: "Helper",
-      description: `Incoming file offer '${fileName}'`,
-      timestamp: now,
-    });
+    browserState.snapshot.transfers.push(item);
     return item;
   },
 
   async approveIncomingTransfer(transferId: string, saveDir?: string): Promise<TransferItem> {
     if (isTauri()) return callTauri("approve_incoming_transfer", { transferId, saveDir });
-    if (!mockState.snapshot) throw new Error("No active session");
-    const item = mockState.snapshot.transfers.find((t) => t.transfer_id === transferId);
+    if (!browserState.snapshot) throw new Error("No active session");
+    const item = browserState.snapshot.transfers.find((t) => t.transfer_id === transferId);
     if (!item) throw new Error("Transfer not found");
-    item.status = "completed";
-    item.bytes_transferred = item.size_bytes;
-    item.save_path = `${saveDir ?? mockState.settings.default_save_dir}/${item.file_name}`;
+    item.status = "approved";
     item.updated_at = new Date().toISOString();
-    mockState.snapshot.timeline.push({
-      id: crypto.randomUUID(),
-      kind: "file_approved",
-      actor: "Host",
-      description: `Approved and saved '${item.file_name}'`,
-      timestamp: item.updated_at,
+    sendRelayEnvelope("file_decision", {
+      transfer_id: transferId,
+      accepted: true,
+      reason: null,
     });
     return { ...item };
   },
 
   async rejectTransfer(transferId: string): Promise<TransferItem> {
     if (isTauri()) return callTauri("reject_transfer", { transferId });
-    if (!mockState.snapshot) throw new Error("No active session");
-    const item = mockState.snapshot.transfers.find((t) => t.transfer_id === transferId);
+    if (!browserState.snapshot) throw new Error("No active session");
+    const item = browserState.snapshot.transfers.find((t) => t.transfer_id === transferId);
     if (!item) throw new Error("Transfer not found");
     item.status = "rejected";
     item.updated_at = new Date().toISOString();
+    sendRelayEnvelope("file_decision", {
+      transfer_id: transferId,
+      accepted: false,
+      reason: "rejected by recipient",
+    });
     return { ...item };
   },
 
   async cancelTransfer(transferId: string): Promise<TransferItem> {
     if (isTauri()) return callTauri("cancel_transfer", { transferId });
-    if (!mockState.snapshot) throw new Error("No active session");
-    const item = mockState.snapshot.transfers.find((t) => t.transfer_id === transferId);
+    if (!browserState.snapshot) throw new Error("No active session");
+    const item = browserState.snapshot.transfers.find((t) => t.transfer_id === transferId);
     if (!item) throw new Error("Transfer not found");
     item.status = "cancelled";
     item.updated_at = new Date().toISOString();
+    sendRelayEnvelope("file_cancel", { transfer_id: transferId, reason: null });
     return { ...item };
   },
 
   async endSession(endedBy: string, notes?: string): Promise<SessionSummary> {
     if (isTauri()) return callTauri("end_session", { endedBy, notes });
-    if (!mockState.snapshot) throw new Error("No active session");
-    const snap = mockState.snapshot;
+    if (!browserState.snapshot) throw new Error("No active session");
+    const snap = browserState.snapshot;
+    stopBrowserScreenCapture();
+    sendRelayEnvelope("session_ended", { ended_by: endedBy, reason: notes ?? null });
+    if (browserState.ws && browserState.ws.readyState === WebSocket.OPEN) {
+      browserState.ws.send(
+        JSON.stringify({
+          type: "close_room",
+          data: { invite_code: snap.invite_code, reason: notes ?? null },
+        })
+      );
+      browserState.ws.close();
+    }
+    browserState.ws = null;
+    browserState.latestRemoteFrame = null;
+
     const endedAt = new Date();
     const startedAt = new Date(snap.participants[0]?.joined_at ?? endedAt);
     const summary: SessionSummary = {
@@ -628,8 +1130,8 @@ export const relaynestApi = {
         remote_control: false,
       },
     };
-    mockState.recent.unshift(summary);
-    mockState.snapshot = null;
+    browserState.recent.unshift(summary);
+    browserState.snapshot = null;
     return summary;
   },
 };
