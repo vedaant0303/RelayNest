@@ -4,7 +4,7 @@ FROM rust:bookworm AS builder
 WORKDIR /app
 COPY . .
 
-RUN cargo build --release -p relaynest-signaling-server --locked
+RUN rm -f rust-toolchain.toml && cargo build --release -p relaynest-signaling-server --locked
 
 FROM debian:bookworm-slim
 
