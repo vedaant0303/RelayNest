@@ -1,0 +1,16 @@
+name: Keep Render Signaling Awake
+
+on:
+  schedule:
+    # Pings /health every 10 minutes so Render free tier stays warm.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    if: ${{ vars.RENDER_HEALTH_URL != '' }}
+    steps:
+      - name: Ping Render /health endpoint
+        run: |
+          curl -fsS --max-time 45 "${{ vars.RENDER_HEALTH_URL }}"

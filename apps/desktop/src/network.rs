@@ -22,7 +22,30 @@ pub fn connect_signaling_session(
     }
 
     tauri::async_runtime::spawn(async move {
-        let Ok((ws, _)) = connect_async(&server_url).await else {
+        let mut connected_ws = None;
+        for attempt in 0..15 {
+            match connect_async(&server_url).await {
+                Ok((ws, _)) => {
+                    connected_ws = Some(ws);
+                    break;
+                }
+                Err(_) if attempt < 14 => {
+                    if attempt == 0 {
+                        if let Ok(mut inner) = state.lock() {
+                            inner.timeline.record(
+                                TimelineEventKind::SessionCreated,
+                                "Network",
+                                format!("Connecting to {server_url} (waking server if sleeping)..."),
+                            );
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                }
+                Err(_) => break,
+            }
+        }
+
+        let Some(ws) = connected_ws else {
             if let Ok(mut inner) = state.lock() {
                 inner.metrics.status = ConnectionStatus::Disconnected;
                 inner.timeline.record(
